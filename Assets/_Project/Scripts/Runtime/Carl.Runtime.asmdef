@@ -1,10 +1,7 @@
 {
-    "name": "Game.Weapons",
-    "rootNamespace": "Game.Weapons",
-    "references": [
-        "Game.Core",
-        "Game.Damage"
-    ],
+    "name": "Carl.Runtime",
+    "rootNamespace": "Carl",
+    "references": [],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
