@@ -1,11 +1,10 @@
 {
-    "name": "Game.Sandbox",
-    "rootNamespace": "Game.Sandbox",
+    "name": "Game.Characters",
+    "rootNamespace": "Game.Characters",
     "references": [
         "Game.Core",
         "Game.Damage",
-        "Game.Weapons",
-        "Unity.InputSystem"
+        "Game.Weapons"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -14,12 +13,6 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [
-        {
-            "name": "com.unity.inputsystem",
-            "expression": "1.0.0",
-            "define": "GAME_INPUT_SYSTEM"
-        }
-    ],
+    "versionDefines": [],
     "noEngineReferences": false
 }

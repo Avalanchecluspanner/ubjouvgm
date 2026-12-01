@@ -27,7 +27,7 @@ namespace Game.Editor
             public WeaponProfile[] Weapons;
         }
 
-        [MenuItem("Game/Setup/1. Create Default Data Assets", priority = 1)]
+        [MenuItem("Game/Data/Create Default Data Assets", priority = 20)]
         public static void CreateMenu()
         {
             var set = CreateAll();

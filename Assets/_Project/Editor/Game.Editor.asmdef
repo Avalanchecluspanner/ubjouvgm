@@ -5,7 +5,8 @@
         "Game.Core",
         "Game.Damage",
         "Game.Weapons",
-        "Game.Sandbox"
+        "Game.Characters",
+        "Game.Gore"
     ],
     "includePlatforms": [
         "Editor"

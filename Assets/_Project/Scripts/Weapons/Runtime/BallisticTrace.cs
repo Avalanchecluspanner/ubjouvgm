@@ -22,9 +22,10 @@ namespace Game.Weapons
         const int MaxCandidates = 16;
         static readonly RaycastHit[] s_hits = new RaycastHit[MaxCandidates];
 
+        /// <param name="owner">The shooter, whose own body the round passes through harmlessly.</param>
         /// <returns>Number of entries written to <paramref name="hits"/>. tracerEnd is where the round stopped.</returns>
         public static int Fire(WeaponProfile weapon, Vector3 origin, Vector3 direction, GameObject instigator,
-            LayerMask mask, ShotHit[] hits, out Vector3 tracerEnd)
+            LayerMask mask, ShotHit[] hits, out Vector3 tracerEnd, CharacterHealth owner = null)
         {
             int count = 0;
             Vector3 position = origin;
@@ -45,7 +46,7 @@ namespace Game.Weapons
                 if (length < 1e-5f) break;
                 Vector3 dir = segment / length;
 
-                if (!RaycastSkipping(position, dir, length, mask, skip, out var hit))
+                if (!RaycastSkipping(position, dir, length, mask, owner, skip, out var hit))
                 {
                     travelled += length;
                     position = next;
@@ -90,7 +91,7 @@ namespace Game.Weapons
             return count;
         }
 
-        static bool RaycastSkipping(Vector3 origin, Vector3 dir, float length, LayerMask mask, CharacterHealth skip, out RaycastHit best)
+        static bool RaycastSkipping(Vector3 origin, Vector3 dir, float length, LayerMask mask, CharacterHealth owner, CharacterHealth skip, out RaycastHit best)
         {
             best = default;
             int n = Physics.RaycastNonAlloc(origin, dir, s_hits, length, mask, QueryTriggerInteraction.Ignore);
@@ -100,7 +101,7 @@ namespace Game.Weapons
             {
                 var h = s_hits[i];
                 if (h.distance >= bestDistance) continue;
-                if (skip != null && h.collider.TryGetComponent<HitZone>(out var zone) && zone.Owner == skip) continue;
+                if ((skip != null || owner != null) && h.collider.TryGetComponent<HitZone>(out var zone) && zone.Owner != null && (zone.Owner == skip || zone.Owner == owner)) continue;
                 best = h;
                 bestDistance = h.distance;
                 found = true;

@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-using Game.Damage;
-using Game.Sandbox;
+using Game.Characters;
+using Game.Gore;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -8,141 +8,164 @@ using UnityEngine.Rendering;
 
 namespace Game.Editor
 {
-    /// <summary>Generates Assets/_Project/Scenes/TestRange.unity: lit range, two NPC ragdolls, weapon camera, blood emitter.</summary>
+    /// <summary>
+    /// Builds Assets/_Project/Scenes/Arena.unity: a walled arena with cover, the blood system, the third-person
+    /// player and a dozen armed NPCs built from whatever character models are in Art/Characters.
+    /// Refuses to build without real character models: there is no stand-in geometry.
+    /// </summary>
     public static class TestSceneBuilder
     {
-        public const string ScenePath = "Assets/_Project/Scenes/TestRange.unity";
-        const string MaterialFolder = DataAssetFactory.DataRoot + "/Materials";
+        public const string ScenePath = "Assets/_Project/Scenes/Arena.unity";
+        const string MaterialFolder = ProjectSetup.GeneratedFolder + "/Materials";
+        const int NpcCount = 12;
 
-        [MenuItem("Game/Setup/2. Build Test Scene", priority = 2)]
+        [MenuItem("Game/Setup/3. Build Arena Scene", priority = 3)]
         public static void BuildMenu()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             Build();
         }
 
-        public static void Build()
+        public static bool Build()
         {
-            var data = DataAssetFactory.CreateAll();
-            var materials = CreateMaterials();
+            ProjectSetup.Apply();
+            var characters = CharacterPrefabBuilder.BuildAll();
+            if (characters.Player == null || characters.Npcs.Count == 0)
+            {
+                EditorUtility.DisplayDialog("Character models needed", CharacterPrefabBuilder.ModelHelp, "OK");
+                return false;
+            }
+            var blood = GoreAssetBuilder.Ensure();
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             BuildLighting();
-            BuildEnvironment(materials);
+            BuildArena();
+
+            var bloodSystem = new GameObject("Blood System").AddComponent<BloodSystem>();
+            var bloodFields = new SerializedObject(bloodSystem);
+            bloodFields.FindProperty("atlas").objectReferenceValue = blood.Atlas;
+            bloodFields.FindProperty("decalMaterial").objectReferenceValue = blood.Decals;
+            bloodFields.FindProperty("poolMaterial").objectReferenceValue = blood.Pools;
+            bloodFields.FindProperty("dropletMaterial").objectReferenceValue = blood.Droplets;
+            bloodFields.FindProperty("mistMaterial").objectReferenceValue = blood.Mist;
+            bloodFields.ApplyModifiedPropertiesWithoutUndo();
+
+            var player = (GameObject)PrefabUtility.InstantiatePrefab(characters.Player);
+            player.name = "Player";
+            player.transform.SetPositionAndRotation(new Vector3(0f, 0f, -9f), Quaternion.identity);
+
+            var cameraObject = new GameObject("Main Camera") { tag = "MainCamera" };
+            var camera = cameraObject.AddComponent<Camera>();
+            camera.nearClipPlane = 0.08f;
+            camera.farClipPlane = 300f;
+            camera.allowHDR = true;
+            cameraObject.AddComponent<AudioListener>();
+            var follow = cameraObject.AddComponent<ThirdPersonCamera>();
+            follow.SetTarget(player.GetComponent<PlayerController>());
+            cameraObject.transform.SetPositionAndRotation(new Vector3(0.5f, 1.7f, -12f), Quaternion.identity);
+            EditorUtility.SetDirty(follow);
+
+            var weapons = new SerializedObject(player.GetComponent<PlayerWeapons>());
+            weapons.FindProperty("aimCamera").objectReferenceValue = follow;
+            weapons.ApplyModifiedPropertiesWithoutUndo();
 
             var npcRoot = new GameObject("NPCs").transform;
-            var settings = new SandboxNpcBuilder.Settings
+            for (int i = 0; i < NpcCount; i++)
             {
-                Body = data.HumanBody, Damage = data.Damage, Reactions = data.DeathReactions, Skin = materials.Skin,
-            };
-            var facingPlayer = Quaternion.Euler(0f, 180f, 0f);
-            SandboxNpcBuilder.Build("NPC_Unarmored", new Vector3(-1.2f, 0f, 8f), facingPlayer, settings, npcRoot);
+                var prefab = characters.Npcs[i % characters.Npcs.Count];
+                var npc = (GameObject)PrefabUtility.InstantiatePrefab(prefab, npcRoot);
+                // Three staggered ranks across the far half of the arena, all facing the player's start.
+                int rank = i % 3;
+                float x = Mathf.Lerp(-11f, 11f, (i / 3 + 0.5f) / (NpcCount / 3f)) + (rank - 1) * 1.1f;
+                float z = 2f + rank * 4.5f;
+                Vector3 position = new Vector3(x, 0f, z);
+                Vector3 toPlayer = player.transform.position - position;
+                toPlayer.y = 0f;
+                npc.transform.SetPositionAndRotation(position, Quaternion.LookRotation(toPlayer));
+                npc.name = $"{prefab.name}_{i + 1:00}";
+            }
 
-            var armored = settings;
-            armored.Skin = materials.ArmoredSkin;
-            armored.Armor = new[] { data.SoftVest, data.Helmet };
-            SandboxNpcBuilder.Build("NPC_Armored (vest + helmet)", new Vector3(1.2f, 0f, 8f), facingPlayer, armored, npcRoot);
+            var ui = new GameObject("Game Over Screen");
+            ui.AddComponent<GameOverScreen>();
 
-            BuildBloodEmitter(materials.Blood);
-            BuildPlayer(data, materials);
-
-            DataAssetFactory.EnsureFolder("Assets/_Project/Scenes");
+            ProjectSetup.EnsureFolder("Assets/_Project/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
             AddToBuildSettings(ScenePath);
-            Debug.Log($"Test scene saved to {ScenePath}. Press Play.");
-        }
-
-        struct MaterialSet { public Material Skin, ArmoredSkin, Ground, Wood, Metal, Blood, Tracer; }
-
-        static MaterialSet CreateMaterials()
-        {
-            DataAssetFactory.EnsureFolder(MaterialFolder);
-            bool srp = GraphicsSettings.currentRenderPipeline != null;
-            if (!srp)
-                Debug.LogWarning("No Scriptable Render Pipeline is active. Materials fall back to the Built-in Standard shader. " +
-                                 "Create the project from the 'Universal 3D' template (see docs/SETUP.md) for URP.");
-            var lit = Shader.Find(srp ? "Universal Render Pipeline/Lit" : "Standard") ?? Shader.Find("Standard");
-            // Sprites/Default renders in both pipelines and supports vertex colors (particles, tracers).
-            var unlit = Shader.Find("Sprites/Default");
-            var soft = SoftCircleTexture();
-
-            return new MaterialSet
-            {
-                Skin = Mat("M_NPC_Skin", lit, new Color(0.78f, 0.6f, 0.5f)),
-                ArmoredSkin = Mat("M_NPC_Armored", lit, new Color(0.35f, 0.4f, 0.3f)),
-                Ground = Mat("M_Ground", lit, new Color(0.42f, 0.42f, 0.4f)),
-                Wood = Mat("M_Wood", lit, new Color(0.5f, 0.33f, 0.18f)),
-                Metal = Mat("M_Metal", lit, new Color(0.55f, 0.57f, 0.6f)),
-                Blood = Mat("M_BloodParticle", unlit, Color.white, soft),
-                Tracer = Mat("M_Tracer", unlit, Color.white),
-            };
-        }
-
-        static Material Mat(string name, Shader shader, Color color, Texture texture = null)
-        {
-            string path = $"{MaterialFolder}/{name}.mat";
-            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat != null) return mat;
-            mat = new Material(shader) { color = color };
-            if (texture != null) mat.mainTexture = texture;
-            AssetDatabase.CreateAsset(mat, path);
-            return mat;
-        }
-
-        static Texture2D SoftCircleTexture()
-        {
-            string path = $"{MaterialFolder}/T_SoftCircle.asset";
-            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-            if (tex != null) return tex;
-
-            const int size = 64;
-            tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            var pixels = new Color[size * size];
-            for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
-                float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
-                pixels[y * size + x] = new Color(1f, 1f, 1f, a * a * (3f - 2f * a));
-            }
-            tex.SetPixels(pixels);
-            tex.Apply();
-            AssetDatabase.CreateAsset(tex, path);
-            return tex;
+            Debug.Log($"Arena saved to {ScenePath} with {NpcCount} NPCs from {characters.Npcs.Count} model(s). Press Play.");
+            return true;
         }
 
         static void BuildLighting()
         {
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color(1f, 0.96f, 0.88f);
-            sun.intensity = 1.3f;
+            sun.color = new Color(1f, 0.93f, 0.82f);
+            sun.intensity = 1.25f;
             sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+            sun.shadowStrength = 0.9f;
+            // Low, raking light: wet blood throws long highlights across the floor.
+            sun.transform.rotation = Quaternion.Euler(32f, -40f, 0f);
             RenderSettings.sun = sun;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.55f, 0.62f, 0.72f);
-            RenderSettings.ambientEquatorColor = new Color(0.42f, 0.42f, 0.4f);
-            RenderSettings.ambientGroundColor = new Color(0.2f, 0.18f, 0.16f);
+            RenderSettings.ambientSkyColor = new Color(0.42f, 0.46f, 0.55f);
+            RenderSettings.ambientEquatorColor = new Color(0.3f, 0.29f, 0.28f);
+            RenderSettings.ambientGroundColor = new Color(0.12f, 0.1f, 0.09f);
             RenderSettings.skybox = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Skybox.mat");
-            RenderSettings.fog = false;
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = new Color(0.33f, 0.33f, 0.36f);
+            RenderSettings.fogDensity = 0.008f;
+
+            // A warm interior lamp so blood picks up a second highlight away from the sun.
+            var lamp = new GameObject("Lamp").AddComponent<Light>();
+            lamp.type = LightType.Point;
+            lamp.color = new Color(1f, 0.72f, 0.45f);
+            lamp.intensity = 2.2f;
+            lamp.range = 16f;
+            lamp.shadows = LightShadows.None;
+            lamp.transform.position = new Vector3(0f, 3.4f, 6f);
         }
 
-        static void BuildEnvironment(MaterialSet m)
+        static void BuildArena()
         {
-            var env = new GameObject("Environment").transform;
+            ProjectSetup.EnsureFolder(MaterialFolder);
+            // Pale, slightly glossy surfaces show blood best.
+            var floor = Surface("Floor", new Color(0.62f, 0.61f, 0.58f), 0.45f);
+            var wall = Surface("Wall", new Color(0.74f, 0.72f, 0.68f), 0.2f);
+            var cover = Surface("Cover", new Color(0.5f, 0.47f, 0.42f), 0.25f);
 
-            var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            ground.name = "Ground (50 m)";
-            ground.transform.SetParent(env, false);
-            ground.transform.localScale = new Vector3(5f, 1f, 5f);
-            ground.GetComponent<Renderer>().sharedMaterial = m.Ground;
-            ground.isStatic = true;
+            var root = new GameObject("Arena").transform;
+            Box(root, "Floor", new Vector3(0f, -0.25f, 2f), new Vector3(34f, 0.5f, 34f), floor);
+            Box(root, "Wall North", new Vector3(0f, 2.25f, 19f), new Vector3(34f, 4.5f, 0.5f), wall);
+            Box(root, "Wall South", new Vector3(0f, 2.25f, -15f), new Vector3(34f, 4.5f, 0.5f), wall);
+            Box(root, "Wall East", new Vector3(17f, 2.25f, 2f), new Vector3(0.5f, 4.5f, 34f), wall);
+            Box(root, "Wall West", new Vector3(-17f, 2.25f, 2f), new Vector3(0.5f, 4.5f, 34f), wall);
 
-            Box(env, "Backstop Wall", new Vector3(0f, 2f, 16f), new Vector3(14f, 4f, 0.5f), m.Ground);
-            Box(env, "Wood Crate", new Vector3(-4f, 0.5f, 6f), new Vector3(1f, 1f, 1f), m.Wood);
-            Box(env, "Metal Plate", new Vector3(4f, 1f, 6f), new Vector3(1.5f, 2f, 0.05f), m.Metal);
+            // Backdrops close behind the NPC ranks so exit sprays have something to paint.
+            Box(root, "Backdrop A", new Vector3(-7f, 1.5f, 14f), new Vector3(8f, 3f, 0.4f), wall);
+            Box(root, "Backdrop B", new Vector3(7f, 1.5f, 14f), new Vector3(8f, 3f, 0.4f), wall);
+            Box(root, "Backdrop C", new Vector3(0f, 1.5f, 9f), new Vector3(5f, 3f, 0.4f), wall);
+
+            // Cover for the player.
+            Box(root, "Low Wall A", new Vector3(-4f, 0.6f, -5f), new Vector3(3.5f, 1.2f, 0.5f), cover);
+            Box(root, "Low Wall B", new Vector3(4f, 0.6f, -5f), new Vector3(3.5f, 1.2f, 0.5f), cover);
+            Box(root, "Pillar A", new Vector3(-9f, 2.25f, -1f), new Vector3(1f, 4.5f, 1f), cover);
+            Box(root, "Pillar B", new Vector3(9f, 2.25f, -1f), new Vector3(1f, 4.5f, 1f), cover);
+            Box(root, "Crate A", new Vector3(-1.5f, 0.5f, 0.5f), new Vector3(1f, 1f, 1f), cover);
+            Box(root, "Crate B", new Vector3(2.2f, 0.4f, 1.5f), new Vector3(1.4f, 0.8f, 0.8f), cover);
+        }
+
+        static Material Surface(string name, Color color, float smoothness)
+        {
+            string path = $"{MaterialFolder}/Arena_{name}.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material != null) return material;
+            material = new Material(Shader.Find("Standard")) { color = color };
+            material.SetFloat("_Glossiness", smoothness);
+            AssetDatabase.CreateAsset(material, path);
+            return material;
         }
 
         static void Box(Transform parent, string name, Vector3 position, Vector3 size, Material material)
@@ -156,39 +179,12 @@ namespace Game.Editor
             box.isStatic = true;
         }
 
-        static void BuildBloodEmitter(Material blood)
-        {
-            var go = new GameObject("Blood Emitter (sandbox)");
-            go.AddComponent<ParticleSystem>();
-            go.GetComponent<ParticleSystemRenderer>().sharedMaterial = blood;
-            go.AddComponent<SandboxBloodEmitter>();
-        }
-
-        static void BuildPlayer(DataAssetFactory.DataSet data, MaterialSet m)
-        {
-            var go = new GameObject("Player Camera");
-            go.tag = "MainCamera";
-            go.transform.SetPositionAndRotation(new Vector3(0f, 1.65f, 0f), Quaternion.identity);
-            var camera = go.AddComponent<Camera>();
-            camera.nearClipPlane = 0.05f;
-            camera.fieldOfView = 70f;
-            go.AddComponent<AudioListener>();
-            go.AddComponent<SandboxPlayer>().Configure(data.Weapons, m.Tracer, data.HumanBody, data.Damage, data.DeathReactions, m.Skin);
-        }
-
         static void AddToBuildSettings(string path)
         {
             var scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
-            if (scenes.Exists(s => s.path == path)) return;
+            scenes.RemoveAll(s => s.path == path);
             scenes.Insert(0, new EditorBuildSettingsScene(path, true));
             EditorBuildSettings.scenes = scenes.ToArray();
-        }
-
-        [MenuItem("Game/Setup/3. Open Test Scene", priority = 3)]
-        static void OpenScene()
-        {
-            if (!System.IO.File.Exists(ScenePath)) { Build(); return; }
-            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) EditorSceneManager.OpenScene(ScenePath);
         }
     }
 }
