@@ -67,7 +67,7 @@ classDiagram
 3. **Impact angle** is `cos(angle to normal)`, blended in by the profile's `angleSensitivity`. It scales both damage and penetration.
 4. **Armor** covering the region:
    - A glancing puncture ricochets.
-   - If penetration is at or below the armor's stopping power, the hit is stopped and turns into blunt trauma (`bluntTransfer`).
+   - If penetration is at or below the armor's stopping power, the hit is stopped and turns into blunt trauma (`bluntTransfer`). That trauma reaches only half the normal depth and is scaled by `bluntTransfer`, so a stopped pistol round bruises but doesn't kill through a helmet.
    - Otherwise penetration is reduced and damage is partly absorbed.
    - Every hit wears down durability.
 5. **Zone damage** is multiplied by the zone's `damageMultiplier`. Penetration is clamped to zone thickness, and anything left over is reported back as `RemainingPenetration` so the weapon can continue the trace (wall bang, or one bullet through two NPCs).

@@ -29,6 +29,13 @@ namespace Game.Damage
         public DeathReactionTable.Entry CurrentReaction => _current;
         public bool RagdollRequestedAlready => _ragdollRequested;
 
+        /// <summary>For spawners and rig builders.</summary>
+        public void Configure(DeathReactionTable table, Animator characterAnimator)
+        {
+            reactions = table;
+            animator = characterAnimator;
+        }
+
         void Awake()
         {
             _health = GetComponent<CharacterHealth>();

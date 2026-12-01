@@ -81,7 +81,10 @@ namespace Game.Damage
             return last;
         }
 
-        void Reset()
+        void Reset() => PopulateDefaults();
+
+        [ContextMenu("Populate Defaults")]
+        public void PopulateDefaults()
         {
             // Placeholder state names: create matching states on the Animator's reaction layer.
             entries = new[]

@@ -88,6 +88,12 @@ namespace Game.Damage
                 var trauma = result.EffectiveWound == info.WoundType ? profile : traumaProfile;
                 result.OrganReach = trauma.TraumaDepth;
                 result.OrganDamageScale = trauma.TraumaOrganDamageFraction;
+                if ((result.Flags & DamageFlags.ArmorBlocked) != 0)
+                {
+                    // Behind-armor trauma: shallow back-face deformation, already-reduced energy.
+                    result.OrganReach *= 0.5f;
+                    result.OrganDamageScale *= armor.BluntTransfer;
+                }
             }
             return result;
         }

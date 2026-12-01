@@ -76,7 +76,8 @@ namespace Game.Damage.Tests
             Assert.AreEqual(WoundType.Blunt, hit.EffectiveWound);
             Assert.AreEqual(10f, hit.ZoneDamage, 1e-3f);
             Assert.AreEqual(0f, hit.PenetrationDepth);
-            Assert.AreEqual(_blunt.TraumaDepth, hit.OrganReach, 1e-4f);
+            Assert.AreEqual(_blunt.TraumaDepth * 0.5f, hit.OrganReach, 1e-4f);
+            Assert.AreEqual(_blunt.TraumaOrganDamageFraction * 0.25f, hit.OrganDamageScale, 1e-4f);
         }
 
         [Test]

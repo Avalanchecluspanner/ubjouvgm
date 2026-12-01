@@ -1,0 +1,17 @@
+{
+    "name": "Game.Weapons",
+    "rootNamespace": "Game.Weapons",
+    "references": [
+        "Game.Core",
+        "Game.Damage"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
