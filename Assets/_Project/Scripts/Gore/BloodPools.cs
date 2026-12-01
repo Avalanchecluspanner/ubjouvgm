@@ -18,26 +18,28 @@ namespace Game.Gore
             public float Target;        // ml that has arrived
             public float Radius;
             public float LastFed;
-            public int Tile;
+            public int Slice;
         }
 
         // r = sqrt(V / (pi * thickness)), V in ml -> m^3, thickness 1 mm.
         const float RadiusFactor = 3.183e-4f;
         const float MinRadius = 0.03f;
-        const float VisualScale = 1.3f; // pool art fills ~77% of its tile
+        const float VisualScale = 1.3f; // pool art fills ~77% of its slice
 
         readonly BloodQuadBatch _batch;
         readonly List<Pool> _pools;
         readonly int _capacity;
+        readonly int _slices;
         float _mergeTimer;
 
         public int Count => _pools.Count;
         public float TotalVolumeMl { get; private set; }
 
-        public BloodPools(BloodQuadBatch batch)
+        public BloodPools(BloodQuadBatch batch, int variantCount)
         {
             _batch = batch;
             _capacity = batch.Capacity;
+            _slices = variantCount;
             _pools = new List<Pool>(_capacity);
         }
 
@@ -74,7 +76,7 @@ namespace Game.Gore
             {
                 Center = point, Normal = normal, Tangent = tangent,
                 Target = ml, Volume = Mathf.Min(ml, 4f), LastFed = Time.time,
-                Tile = BloodAtlas.RandomTile(BloodAtlas.Pattern.Pool),
+                Slice = BloodAtlas.RandomSlice(BloodAtlas.Pattern.Pool, _slices),
             };
             pool.Radius = RadiusFor(pool.Volume);
             _pools.Add(pool);
@@ -103,6 +105,13 @@ namespace Game.Gore
             }
         }
 
+        /// <summary>Drops pools standing on something that no longer exists (a destroyed crate or vehicle).</summary>
+        public void RemoveInside(Bounds bounds)
+        {
+            for (int i = _pools.Count - 1; i >= 0; i--)
+                if (bounds.Contains(_pools[i].Center)) RemoveAt(i);
+        }
+
         void MergeOverlapping()
         {
             for (int i = 0; i < _pools.Count; i++)
@@ -117,7 +126,7 @@ namespace Game.Gore
                 float total = a.Target + b.Target;
                 if (total <= 0f) continue;
                 float w = b.Target / total;
-                if (b.Target > a.Target) { a.Tile = b.Tile; a.Tangent = b.Tangent; }
+                if (b.Target > a.Target) { a.Slice = b.Slice; a.Tangent = b.Tangent; }
                 a.Center = Vector3.Lerp(a.Center, b.Center, w);
                 a.Target = total;
                 a.Volume += b.Volume;
@@ -146,7 +155,7 @@ namespace Game.Gore
             var p = _pools[index];
             float half = p.Radius * VisualScale;
             _batch.SetQuad(index, p.Center + p.Normal * 0.006f, p.Normal, p.Tangent, half, half,
-                BloodAtlas.TileRect(p.Tile), new Color32(255, 255, 255, 255), p.LastFed);
+                p.Slice, new Color32(255, 255, 255, 255), p.LastFed);
         }
 
         static float RadiusFor(float ml) => Mathf.Max(MinRadius, Mathf.Sqrt(ml * RadiusFactor));

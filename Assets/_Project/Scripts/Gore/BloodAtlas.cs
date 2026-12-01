@@ -1,176 +1,229 @@
+using System;
 using UnityEngine;
+using Random = UnityEngine.Random;
 
 namespace Game.Gore
 {
     /// <summary>
-    /// Procedural 4x4 blood splatter atlas. R = thickness, A = coverage.
-    /// Row 0: puncture splats. Row 1: directional arterial/incision spray (stream along +U).
-    /// Row 2: blunt smears (2) and explosive splashes (2). Row 3: drips (2) and pool shapes (2).
+    /// Procedural blood splatter library: 500 unique variants in a single-channel Texture2DArray (one slice each),
+    /// generated with metaball splats, satellite droplets, streaks and domain-warped edges. Each slice stores the
+    /// blood "height field": the shader derives coverage (where blood is) and thickness (how much) from it.
+    /// Pattern families: puncture splats (100), arterial/incision sprays (90), blunt smears (60), explosive
+    /// splashes (70), drip landings (80), pool shapes (50) and runs down walls (50).
+    /// Directional families (spray, smear, run) flow along the slice's +U axis.
     /// </summary>
     public static class BloodAtlas
     {
-        public enum Pattern { Puncture, Spray, Smear, Splash, Drip, Pool }
+        public enum Pattern { Puncture, Spray, Smear, Splash, Drip, Pool, Run }
 
-        public const int Columns = 4;
-        public const int Rows = 4;
+        public const int PatternCount = 7;
+        public const int DefaultVariants = 500;
+        // Field value where blood starts; slices store saturate(field / 2), so the edge sits at 0.2.
         const float Threshold = 0.4f;
+        static readonly int[] Weights = { 100, 90, 60, 70, 80, 50, 50 };
 
-        public static bool IsDirectional(Pattern pattern) => pattern == Pattern.Spray || pattern == Pattern.Smear;
+        public static bool IsDirectional(Pattern pattern) => pattern == Pattern.Spray || pattern == Pattern.Smear || pattern == Pattern.Run;
 
-        public static int RandomTile(Pattern pattern)
+        // ---------------------------------------------------------------- slice ranges
+
+        public static int Count(Pattern pattern, int total)
         {
-            switch (pattern)
-            {
-                case Pattern.Puncture: return Random.Range(0, 4);
-                case Pattern.Spray: return 4 + Random.Range(0, 4);
-                case Pattern.Smear: return 8 + Random.Range(0, 2);
-                case Pattern.Splash: return 10 + Random.Range(0, 2);
-                case Pattern.Drip: return 12 + Random.Range(0, 2);
-                default: return 14 + Random.Range(0, 2);
-            }
+            int index = (int)pattern;
+            if (index < PatternCount - 1) return Mathf.Max(1, Mathf.RoundToInt(total * Weights[index] / (float)DefaultVariants));
+            int used = 0;
+            for (int i = 0; i < PatternCount - 1; i++) used += Count((Pattern)i, total);
+            return Mathf.Max(1, total - used);
         }
 
-        public static Rect TileRect(int tile)
+        public static int Start(Pattern pattern, int total)
         {
-            float w = 1f / Columns, h = 1f / Rows;
-            return new Rect((tile % Columns) * w, (tile / Columns) * h, w, h);
+            int start = 0;
+            for (int i = 0; i < (int)pattern; i++) start += Count((Pattern)i, total);
+            return start;
         }
 
-        /// <summary>Builds the atlas. 1024 takes a fraction of a second; bake 4096 in the editor.</summary>
-        public static Texture2D Generate(int size, int seed = 1337)
+        public static int RandomSlice(Pattern pattern, int total) =>
+            Mathf.Min(total - 1, Start(pattern, total) + Random.Range(0, Count(pattern, total)));
+
+        public static Pattern PatternOf(int slice, int total)
         {
-            int tileSize = size / Columns;
-            var pixels = new Color32[size * size];
-            var field = new float[tileSize * tileSize];
-            var rng = new System.Random(seed);
-
-            for (int tile = 0; tile < Columns * Rows; tile++)
+            for (int i = 0; i < PatternCount; i++)
             {
-                System.Array.Clear(field, 0, field.Length);
-                PaintTile(tile, field, tileSize, rng);
-                WriteTile(tile, field, tileSize, pixels, size, rng.Next());
+                var pattern = (Pattern)i;
+                if (slice < Start(pattern, total) + Count(pattern, total)) return pattern;
             }
+            return Pattern.Run;
+        }
 
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true, true)
+        // ---------------------------------------------------------------- generation
+
+        /// <summary>Runtime generation (R8, mipmapped). The editor bakes a compressed 256×256×500 asset instead.</summary>
+        public static Texture2DArray GenerateArray(int size, int total)
+        {
+            var array = new Texture2DArray(size, size, total, TextureFormat.R8, true, true)
             {
-                name = "BloodAtlas",
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Trilinear,
-                anisoLevel = 4,
+                name = "BloodVariants", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4,
             };
-            texture.SetPixels32(pixels);
-            texture.Apply(true, false);
-            return texture;
+            var field = new float[size * size];
+            var bytes = new byte[size * size];
+            for (int slice = 0; slice < total; slice++)
+            {
+                GenerateSlice(slice, total, size, field, bytes);
+                array.SetPixelData(bytes, 0, slice);
+            }
+            array.Apply(true, true);
+            return array;
         }
 
-        static void PaintTile(int tile, float[] f, int n, System.Random rng)
+        /// <summary>Fills <paramref name="output"/> (size² bytes) with variant <paramref name="slice"/>. Deterministic.</summary>
+        public static void GenerateSlice(int slice, int total, int size, float[] field, byte[] output)
         {
-            int row = tile / Columns, col = tile % Columns;
-            if (row == 0) PaintPuncture(f, n, rng);
-            else if (row == 1) PaintSpray(f, n, rng);
-            else if (row == 2 && col < 2) PaintSmear(f, n, rng);
-            else if (row == 2) PaintSplash(f, n, rng);
-            else if (col < 2) PaintDrip(f, n, rng);
-            else PaintPool(f, n, rng);
+            Array.Clear(field, 0, size * size);
+            var rng = new System.Random(slice * 7919 + 1013);
+            switch (PatternOf(slice, total))
+            {
+                case Pattern.Puncture: PaintPuncture(field, size, rng); break;
+                case Pattern.Spray: PaintSpray(field, size, rng); break;
+                case Pattern.Smear: PaintSmear(field, size, rng); break;
+                case Pattern.Splash: PaintSplash(field, size, rng); break;
+                case Pattern.Drip: PaintDrip(field, size, rng); break;
+                case Pattern.Pool: PaintPool(field, size, rng); break;
+                default: PaintRun(field, size, rng); break;
+            }
+            Write(field, size, output, rng.Next(1, int.MaxValue), (float)rng.NextDouble());
         }
 
         static float R(System.Random rng, float min, float max) => min + (float)rng.NextDouble() * (max - min);
 
         static void PaintPuncture(float[] f, int n, System.Random rng)
         {
-            Splat(f, n, 0.5f, 0.5f, R(rng, 0.09f, 0.13f), 1f);
-            int lobes = rng.Next(3, 6);
+            float cx = R(rng, 0.45f, 0.55f), cy = R(rng, 0.45f, 0.55f);
+            float core = R(rng, 0.07f, 0.14f);
+            Splat(f, n, cx, cy, core, 1f);
+            int lobes = rng.Next(3, 8);
             for (int i = 0; i < lobes; i++)
             {
-                float a = R(rng, 0f, Mathf.PI * 2f), d = R(rng, 0.03f, 0.08f);
-                Splat(f, n, 0.5f + Mathf.Cos(a) * d, 0.5f + Mathf.Sin(a) * d, R(rng, 0.05f, 0.09f), 1f);
+                float a = R(rng, 0f, Mathf.PI * 2f), d = R(rng, 0.02f, core);
+                Splat(f, n, cx + Mathf.Cos(a) * d, cy + Mathf.Sin(a) * d, R(rng, 0.035f, core * 0.9f), 1f);
             }
-            Satellites(f, n, rng, 0.5f, 0.5f, rng.Next(35, 60), 0.15f, 0.41f, 0.022f);
-            RadialStreaks(f, n, rng, 0.5f, 0.5f, rng.Next(4, 8), 0.12f, 0.4f, 0.016f);
+            Satellites(f, n, rng, cx, cy, rng.Next(20, 70), core + 0.04f, 0.42f, R(rng, 0.012f, 0.026f));
+            RadialStreaks(f, n, rng, cx, cy, rng.Next(2, 10), core * 0.8f, 0.42f, R(rng, 0.01f, 0.02f));
         }
 
         static void PaintSpray(float[] f, int n, System.Random rng)
         {
-            const float ox = 0.1f, oy = 0.5f;
-            Splat(f, n, ox + 0.04f, oy, R(rng, 0.035f, 0.055f), 1f);
-            int streams = rng.Next(5, 9);
+            float ox = R(rng, 0.06f, 0.14f), oy = R(rng, 0.4f, 0.6f);
+            Splat(f, n, ox + 0.04f, oy, R(rng, 0.025f, 0.06f), 1f);
+            int streams = rng.Next(3, 10);
+            float fan = R(rng, 0.12f, 0.45f);
             for (int s = 0; s < streams; s++)
             {
-                float angle = R(rng, -0.33f, 0.33f);
-                float length = R(rng, 0.45f, 0.78f);
-                float curve = R(rng, -0.12f, 0.12f);
-                int steps = rng.Next(14, 26);
+                float angle = R(rng, -fan, fan);
+                float length = R(rng, 0.4f, 0.82f);
+                float curve = R(rng, -0.14f, 0.14f);
+                float width = R(rng, 0.018f, 0.034f);
+                int steps = rng.Next(12, 28);
                 for (int i = 0; i < steps; i++)
                 {
                     float t = (i + R(rng, 0f, 0.6f)) / steps;
                     float x = ox + Mathf.Cos(angle) * length * t;
                     float y = oy + Mathf.Sin(angle) * length * t + curve * t * t;
                     // Beads thin out and break apart toward the end of the stream.
-                    if (t > 0.45f && rng.NextDouble() < 0.35) continue;
-                    Splat(f, n, x, y, Mathf.Lerp(0.03f, 0.006f, t) * R(rng, 0.7f, 1.3f), 1f);
+                    if (t > 0.4f && rng.NextDouble() < 0.35) continue;
+                    Splat(f, n, x, y, Mathf.Lerp(width, width * 0.2f, t) * R(rng, 0.7f, 1.3f), 1f);
                 }
             }
-            for (int i = 0; i < 70; i++)
+            int mist = rng.Next(30, 110);
+            for (int i = 0; i < mist; i++)
             {
-                float t = R(rng, 0.1f, 0.85f), a = R(rng, -0.45f, 0.45f);
-                Splat(f, n, ox + Mathf.Cos(a) * t, oy + Mathf.Sin(a) * t, R(rng, 0.003f, 0.009f), 1f);
+                float t = R(rng, 0.1f, 0.88f), a = R(rng, -fan - 0.15f, fan + 0.15f);
+                Splat(f, n, ox + Mathf.Cos(a) * t, oy + Mathf.Sin(a) * t, R(rng, 0.003f, 0.01f), 1f);
             }
         }
 
         static void PaintSmear(float[] f, int n, System.Random rng)
         {
-            float wobble = R(rng, -0.08f, 0.08f);
-            int steps = 22;
+            float wobble = R(rng, -0.1f, 0.1f);
+            float start = R(rng, 0.12f, 0.25f), end = R(rng, 0.65f, 0.85f);
+            float widthStart = R(rng, 0.06f, 0.1f), widthEnd = R(rng, 0.025f, 0.05f);
+            int steps = 24;
             for (int i = 0; i < steps; i++)
             {
                 float t = i / (float)(steps - 1);
-                float x = Mathf.Lerp(0.2f, 0.8f, t);
-                float y = 0.5f + Mathf.Sin(t * Mathf.PI) * wobble + R(rng, -0.025f, 0.025f);
-                Splat(f, n, x, y, Mathf.Lerp(0.085f, 0.04f, t) * R(rng, 0.8f, 1.2f), 0.9f);
+                float x = Mathf.Lerp(start, end, t);
+                float y = 0.5f + Mathf.Sin(t * Mathf.PI) * wobble + R(rng, -0.02f, 0.02f);
+                Splat(f, n, x, y, Mathf.Lerp(widthStart, widthEnd, t) * R(rng, 0.8f, 1.2f), 0.9f);
             }
-            // Dry-brush streaks trailing off the end of the smear.
-            for (int s = 0; s < 9; s++)
+            int streaks = rng.Next(5, 14);
+            for (int s = 0; s < streaks; s++)
             {
-                float y = 0.5f + R(rng, -0.09f, 0.09f);
-                float x0 = R(rng, 0.55f, 0.75f), len = R(rng, 0.08f, 0.18f);
-                for (int i = 0; i < 8; i++) Splat(f, n, x0 + len * i / 8f, y, R(rng, 0.006f, 0.014f), 1f);
+                float y = 0.5f + R(rng, -widthStart, widthStart);
+                float x0 = R(rng, end - 0.15f, end), len = R(rng, 0.06f, 0.16f);
+                for (int i = 0; i < 8; i++) Splat(f, n, x0 + len * i / 8f, y, R(rng, 0.005f, 0.013f), 1f);
             }
-            Satellites(f, n, rng, 0.5f, 0.5f, 18, 0.2f, 0.4f, 0.012f);
+            Satellites(f, n, rng, 0.5f, 0.5f, rng.Next(6, 24), 0.2f, 0.42f, 0.012f);
         }
 
         static void PaintSplash(float[] f, int n, System.Random rng)
         {
-            Splat(f, n, 0.5f, 0.5f, 0.13f, 1f);
-            int lobes = rng.Next(9, 15);
+            float core = R(rng, 0.09f, 0.15f);
+            Splat(f, n, 0.5f, 0.5f, core, 1f);
+            int lobes = rng.Next(8, 18);
             for (int i = 0; i < lobes; i++)
             {
-                float a = R(rng, 0f, Mathf.PI * 2f), d = R(rng, 0.07f, 0.19f);
-                Splat(f, n, 0.5f + Mathf.Cos(a) * d, 0.5f + Mathf.Sin(a) * d, R(rng, 0.06f, 0.11f), 1f);
+                float a = R(rng, 0f, Mathf.PI * 2f), d = R(rng, 0.06f, 0.2f);
+                Splat(f, n, 0.5f + Mathf.Cos(a) * d, 0.5f + Mathf.Sin(a) * d, R(rng, 0.05f, 0.11f), 1f);
             }
-            Satellites(f, n, rng, 0.5f, 0.5f, rng.Next(80, 120), 0.2f, 0.43f, 0.026f);
-            RadialStreaks(f, n, rng, 0.5f, 0.5f, rng.Next(10, 16), 0.16f, 0.43f, 0.022f);
+            Satellites(f, n, rng, 0.5f, 0.5f, rng.Next(70, 140), 0.18f, 0.44f, 0.026f);
+            RadialStreaks(f, n, rng, 0.5f, 0.5f, rng.Next(8, 18), 0.15f, 0.44f, 0.022f);
         }
 
         static void PaintDrip(float[] f, int n, System.Random rng)
         {
-            Splat(f, n, 0.5f, 0.5f, R(rng, 0.13f, 0.2f), 1f);
-            int lobes = rng.Next(2, 5);
+            float r = R(rng, 0.1f, 0.2f);
+            Splat(f, n, 0.5f, 0.5f, r, 1f);
+            int lobes = rng.Next(2, 6);
             for (int i = 0; i < lobes; i++)
             {
-                float a = R(rng, 0f, Mathf.PI * 2f), d = R(rng, 0.06f, 0.14f);
-                Splat(f, n, 0.5f + Mathf.Cos(a) * d, 0.5f + Mathf.Sin(a) * d, R(rng, 0.05f, 0.1f), 1f);
+                float a = R(rng, 0f, Mathf.PI * 2f), d = R(rng, 0.04f, r);
+                Splat(f, n, 0.5f + Mathf.Cos(a) * d, 0.5f + Mathf.Sin(a) * d, R(rng, 0.04f, r * 0.7f), 1f);
             }
-            Satellites(f, n, rng, 0.5f, 0.5f, rng.Next(4, 9), 0.26f, 0.4f, 0.03f);
+            Satellites(f, n, rng, 0.5f, 0.5f, rng.Next(2, 12), r + 0.05f, 0.42f, 0.03f);
         }
 
         static void PaintPool(float[] f, int n, System.Random rng)
         {
-            Splat(f, n, 0.5f, 0.5f, 0.2f, 1.2f);
-            int lobes = rng.Next(10, 17);
+            Splat(f, n, 0.5f, 0.5f, R(rng, 0.17f, 0.22f), 1.2f);
+            int lobes = rng.Next(8, 18);
             for (int i = 0; i < lobes; i++)
             {
-                float a = i * Mathf.PI * 2f / lobes + R(rng, -0.25f, 0.25f), d = R(rng, 0.12f, 0.25f);
-                Splat(f, n, 0.5f + Mathf.Cos(a) * d, 0.5f + Mathf.Sin(a) * d, R(rng, 0.1f, 0.16f), 1f);
+                float a = i * Mathf.PI * 2f / lobes + R(rng, -0.3f, 0.3f), d = R(rng, 0.1f, 0.25f);
+                Splat(f, n, 0.5f + Mathf.Cos(a) * d, 0.5f + Mathf.Sin(a) * d, R(rng, 0.08f, 0.17f), 1f);
+            }
+        }
+
+        static void PaintRun(float[] f, int n, System.Random rng)
+        {
+            // Source blob near -U; runs flow along +U (down the wall).
+            float oy = R(rng, 0.35f, 0.65f);
+            float blob = R(rng, 0.05f, 0.11f);
+            Splat(f, n, 0.12f, oy, blob, 1f);
+            Satellites(f, n, rng, 0.12f, oy, rng.Next(4, 16), blob, blob + 0.12f, 0.015f);
+            int runs = rng.Next(1, 6);
+            for (int s = 0; s < runs; s++)
+            {
+                float y = oy + R(rng, -blob, blob) * 0.8f;
+                float length = R(rng, 0.3f, 0.8f);
+                float width = R(rng, 0.008f, 0.02f);
+                int steps = 40;
+                for (int i = 0; i < steps; i++)
+                {
+                    float t = i / (float)steps;
+                    y += R(rng, -0.003f, 0.003f);
+                    Splat(f, n, 0.12f + t * length, y, width * R(rng, 0.85f, 1.15f), 1f);
+                }
+                // Heavy drop collects at the end of the run.
+                Splat(f, n, 0.12f + length, y, width * 1.9f, 1f);
             }
         }
 
@@ -190,7 +243,7 @@ namespace Game.Gore
             for (int s = 0; s < count; s++)
             {
                 float a = R(rng, 0f, Mathf.PI * 2f);
-                float end = R(rng, minDist + 0.08f, maxDist);
+                float end = R(rng, Mathf.Min(minDist + 0.08f, maxDist), maxDist);
                 int steps = rng.Next(5, 10);
                 for (int i = 0; i < steps; i++)
                 {
@@ -205,7 +258,7 @@ namespace Game.Gore
         /// <summary>Compact metaball kernel: reaches the threshold at roughly <paramref name="radius"/>.</summary>
         static void Splat(float[] f, int n, float cx, float cy, float radius, float weight)
         {
-            float reach = radius * 2f * n;
+            float reach = Mathf.Max(1.5f, radius * 2f * n);
             float px = cx * n, py = cy * n;
             int x0 = Mathf.Max(0, (int)(px - reach)), x1 = Mathf.Min(n - 1, (int)(px + reach));
             int y0 = Mathf.Max(0, (int)(py - reach)), y1 = Mathf.Min(n - 1, (int)(py + reach));
@@ -213,39 +266,32 @@ namespace Game.Gore
             for (int y = y0; y <= y1; y++)
             {
                 float dy = y + 0.5f - py;
-                int rowStart = y * n;
+                int row = y * n;
                 for (int x = x0; x <= x1; x++)
                 {
                     float dx = x + 0.5f - px;
                     float q = 1f - (dx * dx + dy * dy) * inv;
-                    if (q > 0f) f[rowStart + x] += weight * q * q * q;
+                    if (q > 0f) f[row + x] += weight * q * q * q;
                 }
             }
         }
 
-        static void WriteTile(int tile, float[] f, int n, Color32[] pixels, int atlasSize, int seed)
+        static void Write(float[] f, int n, byte[] output, int seed, float roughness)
         {
-            int ox = (tile % Columns) * n, oy = (tile / Columns) * n;
-            float warp = n * 0.012f;
+            // Domain warp gives ragged, organic edges instead of perfect circles; strength varies per variant.
+            float warp = n * Mathf.Lerp(0.006f, 0.02f, roughness);
             float noiseScale = 14f / n;
             for (int y = 0; y < n; y++)
             for (int x = 0; x < n; x++)
             {
-                // Domain warp gives ragged, organic edges instead of perfect circles.
                 float wx = x + (ValueNoise(x * noiseScale, y * noiseScale, seed) - 0.5f) * 2f * warp;
                 float wy = y + (ValueNoise(x * noiseScale + 31.7f, y * noiseScale + 11.3f, seed) - 0.5f) * 2f * warp;
                 float v = Sample(f, n, wx, wy);
 
-                float alpha = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(Threshold - 0.07f, Threshold + 0.07f, v));
-                float thickness = Mathf.Clamp01((v - Threshold) / 1.1f);
-
-                // Keep a clean border so tiles never bleed into each other through mipmaps.
+                // Fade to nothing at the border so mipmaps never smear blood off the edge of the quad.
                 float u = (x + 0.5f) / n, w = (y + 0.5f) / n;
-                float edge = Mathf.Clamp01((0.5f - Mathf.Max(Mathf.Abs(u - 0.5f), Mathf.Abs(w - 0.5f))) / 0.035f);
-                alpha *= edge;
-
-                byte t = (byte)(thickness * 255f);
-                pixels[(oy + y) * atlasSize + ox + x] = new Color32(t, t, t, (byte)(alpha * 255f));
+                float edge = Mathf.Clamp01((0.5f - Mathf.Max(Mathf.Abs(u - 0.5f), Mathf.Abs(w - 0.5f))) / 0.04f);
+                output[y * n + x] = (byte)(Mathf.Clamp01(v * edge * 0.5f) * 255f);
             }
         }
 
