@@ -31,9 +31,23 @@ namespace Game.Characters
         public static bool AimHeld => Mouse.current != null && Mouse.current.rightButton.isPressed;
         public static bool FireHeld => Mouse.current != null && Mouse.current.leftButton.isPressed;
         public static bool FirePressed => Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+        public static bool CrouchPressed => Keyboard.current != null &&
+                                            (Keyboard.current.cKey.wasPressedThisFrame || Keyboard.current.leftCtrlKey.wasPressedThisFrame);
+        public static bool ReloadPressed => Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame;
+        public static bool ViewTogglePressed => Keyboard.current != null && Keyboard.current.vKey.wasPressedThisFrame;
         public static bool CursorTogglePressed => Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
         public static bool RestartPressed => Keyboard.current != null &&
                                              (Keyboard.current.rKey.wasPressedThisFrame || Keyboard.current.enterKey.wasPressedThisFrame);
+        /// <summary>+1 wheel up, -1 wheel down, 0 none.</summary>
+        public static int Scroll
+        {
+            get
+            {
+                if (Mouse.current == null) return 0;
+                float y = Mouse.current.scroll.ReadValue().y;
+                return y > 0.01f ? 1 : y < -0.01f ? -1 : 0;
+            }
+        }
 
         /// <summary>0-8 for keys 1-9 pressed this frame, otherwise -1.</summary>
         public static int WeaponSlotPressed()
@@ -51,8 +65,19 @@ namespace Game.Characters
         public static bool AimHeld => Input.GetMouseButton(1);
         public static bool FireHeld => Input.GetMouseButton(0);
         public static bool FirePressed => Input.GetMouseButtonDown(0);
+        public static bool CrouchPressed => Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.LeftControl);
+        public static bool ReloadPressed => Input.GetKeyDown(KeyCode.R);
+        public static bool ViewTogglePressed => Input.GetKeyDown(KeyCode.V);
         public static bool CursorTogglePressed => Input.GetKeyDown(KeyCode.Escape);
         public static bool RestartPressed => Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(KeyCode.Return);
+        public static int Scroll
+        {
+            get
+            {
+                float y = Input.mouseScrollDelta.y;
+                return y > 0.01f ? 1 : y < -0.01f ? -1 : 0;
+            }
+        }
 
         public static int WeaponSlotPressed()
         {
@@ -67,8 +92,12 @@ namespace Game.Characters
         public static bool AimHeld => false;
         public static bool FireHeld => false;
         public static bool FirePressed => false;
+        public static bool CrouchPressed => false;
+        public static bool ReloadPressed => false;
+        public static bool ViewTogglePressed => false;
         public static bool CursorTogglePressed => false;
         public static bool RestartPressed => false;
+        public static int Scroll => 0;
         public static int WeaponSlotPressed() => -1;
 #endif
     }

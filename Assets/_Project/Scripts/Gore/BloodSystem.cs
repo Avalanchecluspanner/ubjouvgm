@@ -9,9 +9,10 @@ namespace Game.Gore
     /// <summary>
     /// All blood in the scene. Listens to damage events from every character (player and NPCs alike) and produces:
     /// droplet sprays, stuck spatter where droplets land, big cast-off splats on whatever is behind the victim,
-    /// red mist, arterial spurts, blood painted on the victim's (and bystanders') models, and floor pools that grow
-    /// with the blood actually lost, merge, and stay for the whole session.
-    /// Rendering cost: decals 1 draw call, pools 1, droplets 1, mist 1.
+    /// red mist, arterial spurts, coughed blood after lung hits, blood painted on the victim's (and bystanders')
+    /// models, and floor pools that grow with the blood actually lost, merge, and stay for the whole session.
+    /// Spatter is never removed: when a chunk of 4096 quads fills, another chunk (one more draw call) is added.
+    /// The only exception is blood on something that gets destroyed, which goes with it.
     /// </summary>
     [DefaultExecutionOrder(-50)]
     public sealed class BloodSystem : MonoBehaviour
@@ -19,17 +20,21 @@ namespace Game.Gore
         public static BloodSystem Instance { get; private set; }
 
         static readonly int BloodTimeId = Shader.PropertyToID("_BloodTime");
+        static readonly int BloodArrayId = Shader.PropertyToID("_BloodArray");
 
         [Header("Assets (generated at runtime when left empty)")]
-        [SerializeField] Texture2D atlas;
+        [Tooltip("Blood variants. The editor bakes 500 at 256×256; runtime fallback generates 140 at 128×128.")]
+        [SerializeField] Texture2DArray variants;
         [SerializeField] Material decalMaterial;
         [SerializeField] Material poolMaterial;
         [SerializeField] Material dropletMaterial;
         [SerializeField] Material mistMaterial;
 
         [Header("Budgets")]
-        [Tooltip("Stuck spatter quads. Oldest are recycled when full.")]
-        [SerializeField] int maxDecals = 2048;
+        [Tooltip("Spatter quads per draw call.")]
+        [SerializeField] int decalsPerChunk = 4096;
+        [Tooltip("Safety ceiling on chunks (64 × 4096 = 262k spatters). Only past it is old spatter reused.")]
+        [SerializeField] int maxDecalChunks = 64;
         [SerializeField] int maxPools = 256;
         [SerializeField] int maxDroplets = 500;
         [SerializeField] int maxMistParticles = 96;
@@ -48,6 +53,7 @@ namespace Game.Gore
             public readonly Transform[] Bones = new Transform[DamageEnumUtil.RegionCount];
             public float DripAccumulator;
             public float IdleTime;
+            public float NextCough;
         }
 
         struct Spurt
@@ -61,11 +67,15 @@ namespace Game.Gore
             public float Accumulator;
         }
 
-        BloodQuadBatch _decalBatch, _poolBatch;
+        readonly List<BloodQuadBatch> _decalChunks = new List<BloodQuadBatch>();
+        Vector3[] _decalCenters = new Vector3[0];
+        int _decalCount, _recycleCursor;
+        BloodQuadBatch _poolBatch;
         BloodPools _pools;
         BloodParticles _droplets;
         ParticleSystem _mist;
-        int _decalCursor, _decalFrame = -1, _decalsThisFrame;
+        int _slices;
+        int _decalFrame = -1, _decalsThisFrame;
         float _bleedTimer;
 
         readonly List<Bleeder> _bleeders = new List<Bleeder>(32);
@@ -76,12 +86,25 @@ namespace Game.Gore
         GameEventHandler<DamageEvent> _onDamage;
         GameEventHandler<ZoneStatusChangedEvent> _onZone;
         GameEventHandler<VitalStateChangedEvent> _onVital;
+        GameEventHandler<SurfaceBrokenEvent> _onSurfaceBroken;
 
         public BloodPools Pools => _pools;
         public int ActiveDroplets => _droplets != null ? _droplets.AliveCount : 0;
         public int DecalsPlaced { get; private set; }
+        public int DecalCount => _decalCount;
+        public int DecalDrawCalls => _decalChunks.Count;
+        public int VariantCount => _slices;
 
         // ------------------------------------------------------------------ setup
+
+        public void Configure(Texture2DArray bloodVariants, Material decals, Material pools, Material droplets, Material mist)
+        {
+            variants = bloodVariants;
+            decalMaterial = decals;
+            poolMaterial = pools;
+            dropletMaterial = droplets;
+            mistMaterial = mist;
+        }
 
         void Awake()
         {
@@ -92,10 +115,9 @@ namespace Game.Gore
             transform.localScale = Vector3.one;
 
             EnsureAssets();
-            _decalBatch = new BloodQuadBatch(maxDecals, "Blood Decals");
+            AddDecalChunk();
             _poolBatch = new BloodQuadBatch(maxPools, "Blood Pools");
-            _pools = new BloodPools(_poolBatch);
-            CreateBatchRenderer("Decals", _decalBatch.Mesh, decalMaterial);
+            _pools = new BloodPools(_poolBatch, _slices);
             CreateBatchRenderer("Pools", _poolBatch.Mesh, poolMaterial);
 
             var dropletObject = new GameObject("Droplets", typeof(ParticleSystem));
@@ -108,6 +130,7 @@ namespace Game.Gore
             _onDamage = OnDamage;
             _onZone = OnZoneStatusChanged;
             _onVital = OnVitalStateChanged;
+            _onSurfaceBroken = OnSurfaceBroken;
         }
 
         void OnEnable()
@@ -116,6 +139,7 @@ namespace Game.Gore
             EventBus<DamageEvent>.Subscribe(_onDamage);
             EventBus<ZoneStatusChangedEvent>.Subscribe(_onZone);
             EventBus<VitalStateChangedEvent>.Subscribe(_onVital);
+            EventBus<SurfaceBrokenEvent>.Subscribe(_onSurfaceBroken);
         }
 
         void OnDisable()
@@ -124,18 +148,21 @@ namespace Game.Gore
             EventBus<DamageEvent>.Unsubscribe(_onDamage);
             EventBus<ZoneStatusChangedEvent>.Unsubscribe(_onZone);
             EventBus<VitalStateChangedEvent>.Unsubscribe(_onVital);
+            EventBus<SurfaceBrokenEvent>.Unsubscribe(_onSurfaceBroken);
         }
 
         void OnDestroy()
         {
-            _decalBatch?.Dispose();
+            foreach (var chunk in _decalChunks) chunk.Dispose();
             _poolBatch?.Dispose();
             if (Instance == this) Instance = null;
         }
 
         void EnsureAssets()
         {
-            if (atlas == null) atlas = BloodAtlas.Generate(1024);
+            if (variants == null) variants = BloodAtlas.GenerateArray(128, 140);
+            _slices = variants.depth;
+
             var surface = Shader.Find("Game/Blood Surface");
             var particle = Shader.Find("Game/Blood Particle");
             if (surface == null || particle == null)
@@ -150,13 +177,21 @@ namespace Game.Gore
                 poolMaterial.SetFloat("_WetSmoothness", 0.97f);
                 poolMaterial.SetFloat("_Opacity", 0.97f);
             }
-            if (decalMaterial != null && decalMaterial.mainTexture == null) decalMaterial.mainTexture = atlas;
-            if (poolMaterial != null && poolMaterial.mainTexture == null) poolMaterial.mainTexture = atlas;
+            if (decalMaterial != null && decalMaterial.GetTexture(BloodArrayId) == null) decalMaterial.SetTexture(BloodArrayId, variants);
+            if (poolMaterial != null && poolMaterial.GetTexture(BloodArrayId) == null) poolMaterial.SetTexture(BloodArrayId, variants);
 
             if (dropletMaterial == null && particle != null)
                 dropletMaterial = new Material(particle) { name = "Blood Droplets (runtime)", mainTexture = BloodAtlas.GenerateSoftDot(64, 0.6f) };
             if (mistMaterial == null && particle != null)
                 mistMaterial = new Material(particle) { name = "Blood Mist (runtime)", mainTexture = BloodAtlas.GenerateSoftDot(128, 0f) };
+        }
+
+        void AddDecalChunk()
+        {
+            var chunk = new BloodQuadBatch(decalsPerChunk, "Blood Decals " + _decalChunks.Count);
+            _decalChunks.Add(chunk);
+            CreateBatchRenderer("Decals " + (_decalChunks.Count - 1), chunk.Mesh, decalMaterial);
+            System.Array.Resize(ref _decalCenters, _decalChunks.Count * decalsPerChunk);
         }
 
         void CreateBatchRenderer(string objectName, Mesh mesh, Material material)
@@ -241,7 +276,7 @@ namespace Game.Gore
             }
         }
 
-        /// <summary>Stuck blood on a static surface. Layers stack; the oldest quad is recycled when the buffer is full.</summary>
+        /// <summary>Stuck blood on a static surface. Layers stack and stay for the whole session.</summary>
         public bool AddDecal(Vector3 point, Vector3 normal, float halfSize, BloodAtlas.Pattern pattern, Vector3 flowDirection, float opacity = 1f)
         {
             if (_decalFrame != Time.frameCount) { _decalFrame = Time.frameCount; _decalsThisFrame = 0; }
@@ -258,14 +293,18 @@ namespace Game.Gore
             tangent.Normalize();
             halfSize = FitToSurface(point, normal, tangent, halfSize);
 
-            int slot = _decalCursor;
-            _decalCursor = (_decalCursor + 1) % maxDecals;
+            int slot;
+            if (_decalCount < _decalChunks.Count * decalsPerChunk) slot = _decalCount++;
+            else if (_decalChunks.Count < maxDecalChunks) { AddDecalChunk(); slot = _decalCount++; }
+            else { slot = _recycleCursor; _recycleCursor = (_recycleCursor + 1) % _decalCount; }
+
             // Stagger the lift so stacked layers don't z-fight each other.
             float lift = 0.003f + (slot & 15) * 0.0004f;
+            Vector3 center = point + normal * lift;
             byte shade = (byte)Random.Range(185, 256);
-            _decalBatch.SetQuad(slot, point + normal * lift, normal, tangent, halfSize, halfSize,
-                BloodAtlas.TileRect(BloodAtlas.RandomTile(pattern)),
-                new Color32(shade, shade, shade, (byte)(Mathf.Clamp01(opacity) * 255f)), Time.time);
+            _decalCenters[slot] = center;
+            _decalChunks[slot / decalsPerChunk].SetQuad(slot % decalsPerChunk, center, normal, tangent, halfSize, halfSize,
+                BloodAtlas.RandomSlice(pattern, _slices), new Color32(shade, shade, shade, (byte)(Mathf.Clamp01(opacity) * 255f)), Time.time);
             DecalsPlaced++;
             return true;
         }
@@ -279,7 +318,12 @@ namespace Game.Gore
             if (hit.rigidbody != null && !hit.rigidbody.isKinematic) return false;
             // Farther surfaces catch a wider, thinner pattern.
             float spread = 1f + hit.distance * 0.12f;
-            if (!AddDecal(hit.point, hit.normal, halfSize * spread, pattern, direction, Mathf.Lerp(1f, 0.75f, hit.distance / maxDistance))) return false;
+            bool wall = Mathf.Abs(hit.normal.y) < 0.5f;
+            if (!AddDecal(hit.point, hit.normal, halfSize * spread, pattern, wall ? Vector3.down + direction * 0.3f : direction,
+                    Mathf.Lerp(1f, 0.75f, hit.distance / maxDistance))) return false;
+            // Heavy splats on walls run down.
+            if (wall && halfSize > 0.2f && Random.value < 0.5f)
+                AddDecal(hit.point + Vector3.down * halfSize * 0.6f, hit.normal, halfSize * 0.7f, BloodAtlas.Pattern.Run, Vector3.down);
             if (hit.normal.y > 0.6f) AddPoolBlood(hit.point, hit.normal, 6f * halfSize * 10f);
             return true;
         }
@@ -380,6 +424,19 @@ namespace Game.Gore
             Track(e.Target);
         }
 
+        void OnSurfaceBroken(in SurfaceBrokenEvent e)
+        {
+            var bounds = e.Bounds;
+            bounds.Expand(0.04f);
+            for (int slot = 0; slot < _decalCount; slot++)
+            {
+                if (!bounds.Contains(_decalCenters[slot])) continue;
+                _decalChunks[slot / decalsPerChunk].ClearQuad(slot % decalsPerChunk);
+                _decalCenters[slot] = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            }
+            _pools.RemoveInside(bounds);
+        }
+
         /// <summary>Called by BloodParticles for every droplet that hits something.</summary>
         public void OnDropletLanded(Vector3 point, Vector3 normal, Vector3 velocity, Collider collider)
         {
@@ -390,11 +447,21 @@ namespace Game.Gore
 
             float speed = velocity.magnitude;
             float size = Mathf.Lerp(0.035f, 0.13f, Mathf.Clamp01(speed / 9f)) * Random.Range(0.7f, 1.4f);
-            bool floor = normal.y > 0.6f;
-            var pattern = Random.value < 0.6f ? BloodAtlas.Pattern.Drip : BloodAtlas.Pattern.Puncture;
-            // On walls the stain is pulled along gravity so it reads as running down.
-            AddDecal(point, normal, size, floor ? pattern : BloodAtlas.Pattern.Drip, floor ? velocity : Vector3.down);
-            if (floor) AddPoolBlood(point, normal, 2.5f);
+            if (normal.y > 0.6f)
+            {
+                AddDecal(point, normal, size, Random.value < 0.6f ? BloodAtlas.Pattern.Drip : BloodAtlas.Pattern.Puncture, velocity);
+                AddPoolBlood(point, normal, 2.5f);
+            }
+            else if (normal.y < -0.6f)
+            {
+                // Ceiling: blood hangs in drops.
+                AddDecal(point, normal, size, BloodAtlas.Pattern.Drip, Vector3.zero);
+            }
+            else
+            {
+                // Walls: the stain runs down.
+                AddDecal(point, normal, size * 1.4f, BloodAtlas.Pattern.Run, Vector3.down);
+            }
         }
 
         // ------------------------------------------------------------------ ongoing bleeding
@@ -404,7 +471,7 @@ namespace Game.Gore
             for (int i = 0; i < _bleeders.Count; i++)
                 if (_bleeders[i].Health == health) { _bleeders[i].IdleTime = 0f; return; }
 
-            var bleeder = new Bleeder { Health = health };
+            var bleeder = new Bleeder { Health = health, NextCough = Time.time + Random.Range(1f, 3f) };
             var zones = health.HitZones;
             for (int i = 0; i < zones.Count; i++)
                 if (zones[i] != null) bleeder.Bones[(int)zones[i].Region] = zones[i].transform;
@@ -444,7 +511,7 @@ namespace Game.Gore
 
         void LateUpdate()
         {
-            _decalBatch.Upload();
+            for (int i = 0; i < _decalChunks.Count; i++) _decalChunks[i].Upload();
             _poolBatch.Upload();
         }
 
@@ -501,9 +568,25 @@ namespace Game.Gore
                     }
                 }
 
-                b.IdleTime = total > 0f ? 0f : b.IdleTime + dt;
+                bool lungsHit = b.Health.IsAlive && (b.Health.GetOrganHealth01(OrganType.LungLeft) < 0.999f || b.Health.GetOrganHealth01(OrganType.LungRight) < 0.999f);
+                if (lungsHit && Time.time >= b.NextCough) Cough(b);
+
+                b.IdleTime = total > 0f || lungsHit ? 0f : b.IdleTime + dt;
                 if (b.IdleTime > 5f) _bleeders.RemoveAt(i);
             }
+        }
+
+        /// <summary>Lung wounds fill the airway: the character coughs blood out of the mouth.</summary>
+        void Cough(Bleeder b)
+        {
+            b.NextCough = Time.time + Random.Range(2.5f, 5.5f);
+            Transform head = b.Bones[(int)BodyRegion.Head];
+            if (head == null) return;
+            bool lying = Physics.Raycast(head.position, Vector3.down, 0.45f, worldMask, QueryTriggerInteraction.Ignore);
+            Vector3 forward = lying ? Vector3.up : b.Health.transform.forward;
+            Vector3 mouth = head.position + forward * 0.1f + Vector3.down * 0.04f;
+            Spray(mouth, (forward + Vector3.down * 0.25f).normalized, 28f, Mathf.RoundToInt(30 * goreScale), 1.2f, 3.6f, 0.03f);
+            Mist(mouth, forward, 4, 0.35f);
         }
 
         // ------------------------------------------------------------------ helpers

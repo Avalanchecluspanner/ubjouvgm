@@ -1,11 +1,12 @@
 // Stuck blood and floor pools (URP). One material per batch = one draw call per batch.
 // Lit like any other surface: main light with shadows, additional lights, reflections, fog.
-// Vertex data: color = tint and opacity, texcoord1.x = spawn time (wet -> dry without touching the mesh again).
+// Each quad picks one of the 500 variants in _BloodArray (texcoord1.y); texcoord1.x is its spawn time, so
+// blood goes from wet to dry without the mesh being touched again.
 Shader "Game/Blood Surface"
 {
     Properties
     {
-        [MainTexture] _MainTex ("Atlas (R thickness, A coverage)", 2D) = "black" {}
+        [NoScaleOffset] _BloodArray ("Blood Variants (height field)", 2DArray) = "" {}
         _FreshColor ("Fresh Blood", Color) = (0.32, 0.006, 0.006, 1)
         _DryColor ("Dried Blood", Color) = (0.085, 0.012, 0.010, 1)
         _DryTime ("Seconds To Dry", Float) = 150
@@ -30,6 +31,7 @@ Shader "Game/Blood Surface"
 
             HLSLPROGRAM
             #pragma target 3.5
+            #pragma require 2darray
             #pragma vertex Vert
             #pragma fragment Frag
 
@@ -46,12 +48,11 @@ Shader "Game/Blood Surface"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
-            TEXTURE2D(_MainTex);
-            SAMPLER(sampler_MainTex);
+            TEXTURE2D_ARRAY(_BloodArray);
+            SAMPLER(sampler_BloodArray);
 
             CBUFFER_START(UnityPerMaterial)
-                float4 _MainTex_ST;
-                float4 _MainTex_TexelSize;
+                float4 _BloodArray_TexelSize;
                 half4 _FreshColor;
                 half4 _DryColor;
                 half _DryTime;
@@ -85,6 +86,10 @@ Shader "Game/Blood Surface"
                 half fogFactor : TEXCOORD6;
             };
 
+            // Stored value s = saturate(field / 2); blood starts at s = 0.2.
+            half Coverage(half s) { return smoothstep(0.165, 0.235, s); }
+            half Thickness(half s) { return saturate((s - 0.2) / 0.55); }
+
             Varyings Vert(Attributes input)
             {
                 Varyings output = (Varyings)0;
@@ -94,7 +99,7 @@ Shader "Game/Blood Surface"
                 output.positionWS = position.positionWS;
                 output.normalWS = normal.normalWS;
                 output.tangentWS = half4(normal.tangentWS, input.tangentOS.w * GetOddNegativeScale());
-                output.uv = TRANSFORM_TEX(input.uv, _MainTex);
+                output.uv = input.uv;
                 output.color = input.color;
                 output.data = input.data;
             #if !defined(_FOG_FRAGMENT)
@@ -105,11 +110,15 @@ Shader "Game/Blood Surface"
 
             half4 Frag(Varyings input) : SV_Target
             {
-                half4 tex = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
-                float2 texel = _MainTex_TexelSize.xy * 1.5;
-                half hx = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(texel.x, 0)).r;
-                half hy = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(0, texel.y)).r;
-                half thickness = tex.r;
+                float slice = input.data.y;
+                float2 texel = max(_BloodArray_TexelSize.xy, float2(1.0 / 256.0, 1.0 / 256.0)) * 1.5;
+                half s = SAMPLE_TEXTURE2D_ARRAY(_BloodArray, sampler_BloodArray, input.uv, slice).r;
+                half sx = SAMPLE_TEXTURE2D_ARRAY(_BloodArray, sampler_BloodArray, input.uv + float2(texel.x, 0), slice).r;
+                half sy = SAMPLE_TEXTURE2D_ARRAY(_BloodArray, sampler_BloodArray, input.uv + float2(0, texel.y), slice).r;
+                half coverage = Coverage(s);
+                half thickness = Thickness(s);
+                half hx = Thickness(sx);
+                half hy = Thickness(sy);
 
                 half wet = saturate(1 - (_BloodTime - input.data.x) / max(_DryTime, 0.01));
 
@@ -140,7 +149,7 @@ Shader "Game/Blood Surface"
                 surface.smoothness = lerp(_DrySmoothness, _WetSmoothness, wet * saturate(0.4 + thickness * 2));
                 surface.normalTS = normalTS;
                 surface.occlusion = 1;
-                surface.alpha = tex.a * input.color.a * _Opacity * saturate(0.55 + thickness * 3);
+                surface.alpha = coverage * input.color.a * _Opacity * saturate(0.55 + thickness * 3);
 
                 half4 color = UniversalFragmentPBR(inputData, surface);
                 color.rgb = MixFog(color.rgb, inputData.fogCoord);
