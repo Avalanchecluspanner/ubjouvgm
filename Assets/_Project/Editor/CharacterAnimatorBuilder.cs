@@ -17,9 +17,12 @@ namespace Game.Editor
         public const string ControllerPath = ProjectSetup.GeneratedFolder + "/Animation/Character.controller";
         const string MaskPath = ProjectSetup.GeneratedFolder + "/Animation/UpperBody.mask";
 
+        /// <summary>Whether the last build found a crawl clip (without one, legless characters stay down).</summary>
+        public static bool HasCrawlClip { get; private set; }
+
         public static readonly string RequiredClips =
             "Required: an idle and a walk or run.\n" +
-            "Used when present: injured/limp walk, crawl, aim (rifle or pistol aiming idle).";
+            "Used when present: injured/limp walk, crawl, aim (otherwise aiming is procedural).";
 
         [MenuItem("Game/Characters/Build Animator Controller", priority = 31)]
         public static RuntimeAnimatorController Build()
@@ -43,6 +46,11 @@ namespace Game.Editor
             ProjectSetup.EnsureFolder(Path.GetDirectoryName(ControllerPath).Replace('\\', '/'));
             AssetDatabase.DeleteAsset(ControllerPath);
             var controller = AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
+            // CharacterAimIK needs the IK pass on the base layer.
+            var baseLayers = controller.layers;
+            baseLayers[0].iKPass = true;
+            controller.layers = baseLayers;
+            HasCrawlClip = crawl != null;
             controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
             controller.AddParameter("MoveX", AnimatorControllerParameterType.Float);
             controller.AddParameter("MoveY", AnimatorControllerParameterType.Float);

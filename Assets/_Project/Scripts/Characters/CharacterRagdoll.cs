@@ -19,8 +19,10 @@ namespace Game.Characters
         [Tooltip("Seconds a knocked-down but still able character stays down.")]
         [SerializeField] float knockdownTime = 2.2f;
         [SerializeField] float recoverBlendTime = 0.7f;
-        [Tooltip("Near-camera solver quality; distance-based reduction is applied by the ragdoll LOD pass.")]
+        [Tooltip("Physics solver iterations for this body while it is a ragdoll.")]
         [SerializeField] int solverIterations = 4;
+        [Tooltip("Set by the prefab builder when the animation set has a crawl clip.")]
+        [SerializeField] bool canCrawl;
 
         CharacterRig _rig;
         CharacterHealth _health;
@@ -39,6 +41,7 @@ namespace Game.Characters
         public bool IsRagdolled { get; private set; }
         public bool IsRecovering => _blend > 0f;
         public CharacterRig Rig => _rig;
+        public void SetCanCrawl(bool value) => canCrawl = value;
         /// <summary>True = went limp, false = back on their feet.</summary>
         public event Action<bool> RagdollChanged;
 
@@ -111,7 +114,14 @@ namespace Game.Characters
 
         void Update()
         {
-            if (!IsRagdolled || _health.State != VitalState.Alive || Time.time < _canRiseAt) return;
+            // Without a crawl animation, a character whose legs are both gone cannot stay upright.
+            bool legless = !canCrawl && _health.Mobility01 <= 0f;
+            if (!IsRagdolled)
+            {
+                if (legless && _health.State == VitalState.Alive && !IsRecovering) Activate(null, default, default);
+                return;
+            }
+            if (legless || _health.State != VitalState.Alive || Time.time < _canRiseAt) return;
             var hips = _rig.HipsBody;
             // Wait until the body has come to rest before standing.
             if (hips != null && hips.GetVelocity().sqrMagnitude > 0.25f) return;

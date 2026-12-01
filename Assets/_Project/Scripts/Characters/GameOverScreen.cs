@@ -20,6 +20,7 @@ namespace Game.Characters
         Texture2D _white;
         GUIStyle _title, _body, _status;
         float _deathTime = -1f;
+        float _downSince = -1f;
         DeathCause _cause;
 
         public bool IsGameOver => _deathTime >= 0f;
@@ -52,7 +53,11 @@ namespace Game.Characters
 
         void Update()
         {
-            if (!IsGameOver || Time.unscaledTime - _deathTime < fadeDelay) return;
+            // Alive but unable to stand (both legs gone): offer a way out instead of leaving the player stuck.
+            bool down = !IsGameOver && player != null && player.IsDown && player.Mobility <= 0f;
+            _downSince = down ? (_downSince < 0f ? Time.unscaledTime : _downSince) : -1f;
+            bool stuck = down && Time.unscaledTime - _downSince > 5f;
+            if (!stuck && (!IsGameOver || Time.unscaledTime - _deathTime < fadeDelay)) return;
             if (GameInput.RestartPressed)
             {
                 Time.timeScale = 1f;
@@ -64,7 +69,13 @@ namespace Game.Characters
         {
             if (_health == null) return;
             EnsureStyles();
-            if (!IsGameOver) { DrawStatus(); return; }
+            if (!IsGameOver)
+            {
+                DrawStatus();
+                if (_downSince >= 0f && Time.unscaledTime - _downSince > 5f)
+                    GUI.Label(new Rect(0f, Screen.height * 0.5f + 60f, Screen.width, 30f), "You cannot get up. Press R to restart", _body);
+                return;
+            }
 
             float t = Mathf.Clamp01((Time.unscaledTime - _deathTime - fadeDelay) / fadeTime);
             if (t <= 0f) return;

@@ -34,6 +34,7 @@ namespace Game.Characters
         CharacterHealth _health;
         CharacterRig _rig;
         CharacterRagdoll _ragdoll;
+        CharacterAimIK _aimIK;
         Animator _animator;
         Transform _camera;
         Vector3 _planarVelocity;
@@ -56,6 +57,7 @@ namespace Game.Characters
             _health = GetComponent<CharacterHealth>();
             _rig = GetComponent<CharacterRig>();
             TryGetComponent(out _ragdoll);
+            TryGetComponent(out _aimIK);
             _animator = _rig.Animator != null ? _rig.Animator : GetComponentInChildren<Animator>();
             if (_animator != null)
             {
@@ -76,6 +78,7 @@ namespace Game.Characters
             {
                 _planarVelocity = Vector3.zero;
                 IsAiming = false;
+                if (_aimIK != null) _aimIK.SetAim(false, default);
                 return;
             }
 
@@ -84,6 +87,8 @@ namespace Game.Characters
             bool crawling = left <= 0f && right <= 0f;
             bool canAim = !crawling && (_health.GetLimbFunction(LimbGroup.LeftArm) > 0f || _health.GetLimbFunction(LimbGroup.RightArm) > 0f);
             IsAiming = canAim && (GameInput.AimHeld || GameInput.FireHeld);
+            if (_aimIK != null)
+                _aimIK.SetAim(IsAiming, _camera != null ? _camera.position + _camera.forward * 40f : transform.position + transform.forward * 40f);
 
             // Camera-relative input.
             Vector2 input = GameInput.Move;

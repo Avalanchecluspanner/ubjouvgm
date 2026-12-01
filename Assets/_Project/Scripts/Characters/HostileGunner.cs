@@ -29,6 +29,7 @@ namespace Game.Characters
         CharacterHealth _health;
         CharacterRig _rig;
         CharacterRagdoll _ragdoll;
+        CharacterAimIK _aimIK;
         Animator _animator;
         int _aimLayer = -1;
         int _shotsLeft;
@@ -41,6 +42,7 @@ namespace Game.Characters
             _health = GetComponent<CharacterHealth>();
             _rig = GetComponent<CharacterRig>();
             TryGetComponent(out _ragdoll);
+            TryGetComponent(out _aimIK);
             _animator = _rig.Animator;
             if (_animator != null)
             {
@@ -54,7 +56,9 @@ namespace Game.Characters
         {
             var player = PlayerController.Instance;
             bool able = weapon != null && _health.State == VitalState.Alive && (_ragdoll == null || (!_ragdoll.IsRagdolled && !_ragdoll.IsRecovering));
-            bool engaged = able && player != null && !player.Health.IsDead && CanSee(player, out _);
+            Vector3 sightPoint = default;
+            bool engaged = able && player != null && !player.Health.IsDead && CanSee(player, out sightPoint);
+            if (_aimIK != null) _aimIK.SetAim(engaged, sightPoint);
 
             if (_animator != null && _animator.enabled && _animator.runtimeAnimatorController != null)
             {
