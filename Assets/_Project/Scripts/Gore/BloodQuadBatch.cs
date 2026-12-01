@@ -20,7 +20,7 @@ namespace Game.Gore
             public Vector4 Tangent;
             public Color32 Color;
             public Vector2 UV;
-            /// <summary>x = spawn time (drives wet-to-dry), y = free per-quad value.</summary>
+            /// <summary>x = spawn time (drives wet-to-dry), y = blood variant (texture array slice).</summary>
             public Vector2 Data;
         }
 
@@ -64,22 +64,22 @@ namespace Game.Gore
             Mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 100000f);
         }
 
-        /// <param name="tangent">Unit vector on the surface; the tile's U axis runs along it.</param>
+        /// <param name="tangent">Unit vector on the surface; the variant's U axis runs along it.</param>
         public void SetQuad(int index, Vector3 center, Vector3 normal, Vector3 tangent, float halfWidth, float halfHeight,
-            Rect uv, Color32 color, float spawnTime, float extra = 0f)
+            int slice, Color32 color, float spawnTime)
         {
             if ((uint)index >= (uint)_capacity) return;
             Vector3 bitangent = Vector3.Cross(tangent, normal);
             Vector3 t = tangent * halfWidth, b = bitangent * halfHeight;
             // Unity derives the bitangent as cross(normal, tangent) * w; ours is the opposite, hence w = -1.
             var tan = new Vector4(tangent.x, tangent.y, tangent.z, -1f);
-            var data = new Vector2(spawnTime, extra);
+            var data = new Vector2(spawnTime, slice);
 
             int v = index * 4;
-            _vertices[v] = new Vertex { Position = center - t - b, Normal = normal, Tangent = tan, Color = color, UV = new Vector2(uv.xMin, uv.yMin), Data = data };
-            _vertices[v + 1] = new Vertex { Position = center - t + b, Normal = normal, Tangent = tan, Color = color, UV = new Vector2(uv.xMin, uv.yMax), Data = data };
-            _vertices[v + 2] = new Vertex { Position = center + t + b, Normal = normal, Tangent = tan, Color = color, UV = new Vector2(uv.xMax, uv.yMax), Data = data };
-            _vertices[v + 3] = new Vertex { Position = center + t - b, Normal = normal, Tangent = tan, Color = color, UV = new Vector2(uv.xMax, uv.yMin), Data = data };
+            _vertices[v] = new Vertex { Position = center - t - b, Normal = normal, Tangent = tan, Color = color, UV = new Vector2(0f, 0f), Data = data };
+            _vertices[v + 1] = new Vertex { Position = center - t + b, Normal = normal, Tangent = tan, Color = color, UV = new Vector2(0f, 1f), Data = data };
+            _vertices[v + 2] = new Vertex { Position = center + t + b, Normal = normal, Tangent = tan, Color = color, UV = new Vector2(1f, 1f), Data = data };
+            _vertices[v + 3] = new Vertex { Position = center + t - b, Normal = normal, Tangent = tan, Color = color, UV = new Vector2(1f, 0f), Data = data };
             MarkDirty(index);
         }
 
