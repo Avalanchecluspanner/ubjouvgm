@@ -53,7 +53,7 @@ namespace Game.Characters
         void Update()
         {
             if (!IsGameOver || Time.unscaledTime - _deathTime < fadeDelay) return;
-            if (Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(KeyCode.Return))
+            if (GameInput.RestartPressed)
             {
                 Time.timeScale = 1f;
                 SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);

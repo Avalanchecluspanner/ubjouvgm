@@ -66,12 +66,12 @@ namespace Game.Characters
             if (!_player.HasControl) return;
             if (aimCamera == null && Camera.main != null) aimCamera = Camera.main.GetComponent<ThirdPersonCamera>();
 
-            for (int i = 0; i < weapons.Length && i < 9; i++)
-                if (Input.GetKeyDown(KeyCode.Alpha1 + i) && weapons[i] != null) _current = i;
+            int slot = GameInput.WeaponSlotPressed();
+            if (slot >= 0 && slot < weapons.Length && weapons[slot] != null) _current = slot;
 
             var weapon = Current;
             if (weapon == null || aimCamera == null) return;
-            bool trigger = weapon.FireMode == FireMode.Auto ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0);
+            bool trigger = weapon.FireMode == FireMode.Auto ? GameInput.FireHeld : GameInput.FirePressed;
             if (!trigger || Time.time < _nextFireTime || Cursor.lockState != CursorLockMode.Locked) return;
 
             var health = _player.Health;

@@ -142,10 +142,10 @@ namespace Game.Gore
                 Debug.LogError("Blood shaders are missing (Assets/_Project/Shaders). Blood will not render.", this);
 
             if (decalMaterial == null && surface != null)
-                decalMaterial = new Material(surface) { name = "Blood Decals (runtime)", renderQueue = 2452 };
+                decalMaterial = new Material(surface) { name = "Blood Decals (runtime)", renderQueue = 2900 };
             if (poolMaterial == null && surface != null)
             {
-                poolMaterial = new Material(surface) { name = "Blood Pools (runtime)", renderQueue = 2451 };
+                poolMaterial = new Material(surface) { name = "Blood Pools (runtime)", renderQueue = 2899 };
                 poolMaterial.SetFloat("_DryTime", 900f);
                 poolMaterial.SetFloat("_WetSmoothness", 0.97f);
                 poolMaterial.SetFloat("_Opacity", 0.97f);

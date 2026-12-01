@@ -60,8 +60,7 @@ namespace Game.Characters
                 bone.gameObject.layer = GameLayers.Hitbox;
                 var body = bone.gameObject.AddComponent<Rigidbody>();
                 body.mass = totalMass * massFraction;
-                body.drag = 0.05f;
-                body.angularDrag = 0.8f;
+                body.SetDamping(0.05f, 0.8f);
                 body.isKinematic = true;
                 body.interpolation = RigidbodyInterpolation.None;
                 body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;

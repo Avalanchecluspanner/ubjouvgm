@@ -2,6 +2,7 @@ using System.IO;
 using Game.Core;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Game.Editor
 {
@@ -33,14 +34,27 @@ namespace Game.Editor
             EnsureFolder(GeneratedFolder);
 
             PlayerSettings.colorSpace = ColorSpace.Linear;
-            SetSetting("ProjectSettings/TimeManager.asset", "Fixed Timestep", 1f / 60f);
-            SetSetting("ProjectSettings/TimeManager.asset", "Maximum Allowed Timestep", 0.05f);
+            // In edit mode these write straight to the project's Time settings.
+            Time.fixedDeltaTime = 1f / 60f;
+            Time.maximumDeltaTime = 0.05f;
             Physics.defaultSolverIterations = 6;
             Physics.defaultSolverVelocityIterations = 2;
             Physics.bounceThreshold = 1f;
             GameLayers.ApplyCollisionMatrix();
             AssetDatabase.SaveAssets();
             Debug.Log("Project settings applied: layers 8-10, linear colour space, 60 Hz physics.");
+        }
+
+        /// <summary>The shaders are URP-only. False (with an explanation) when no URP asset is active.</summary>
+        public static bool CheckRenderPipeline()
+        {
+            var pipeline = GraphicsSettings.currentRenderPipeline;
+            if (pipeline != null && pipeline.GetType().Name.Contains("Universal")) return true;
+            EditorUtility.DisplayDialog("Universal Render Pipeline needed",
+                "This project's shaders are written for URP, and no URP asset is active.\n\n" +
+                "Create the project from Unity Hub's 'Universal 3D' template, or assign a URP asset in " +
+                "Project Settings > Graphics and Project Settings > Quality.", "OK");
+            return false;
         }
 
         public static void EnsureLayers()
@@ -63,17 +77,6 @@ namespace Game.Editor
                 changed = true;
             }
             if (changed) tagManager.ApplyModifiedPropertiesWithoutUndo();
-        }
-
-        static void SetSetting(string assetPath, string property, float value)
-        {
-            var assets = AssetDatabase.LoadAllAssetsAtPath(assetPath);
-            if (assets == null || assets.Length == 0) return;
-            var settings = new SerializedObject(assets[0]);
-            var prop = settings.FindProperty(property);
-            if (prop == null) return;
-            prop.floatValue = value;
-            settings.ApplyModifiedPropertiesWithoutUndo();
         }
 
         public static void EnsureFolder(string path)

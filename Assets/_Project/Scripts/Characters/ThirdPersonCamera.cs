@@ -53,7 +53,7 @@ namespace Game.Characters
             if (target == null) target = PlayerController.Instance;
             if (target == null) return;
 
-            if (Input.GetKeyDown(KeyCode.Escape))
+            if (GameInput.CursorTogglePressed)
             {
                 bool locked = Cursor.lockState == CursorLockMode.Locked;
                 Cursor.lockState = locked ? CursorLockMode.None : CursorLockMode.Locked;
@@ -61,8 +61,9 @@ namespace Game.Characters
             }
             if (Cursor.lockState == CursorLockMode.Locked)
             {
-                _yaw += Input.GetAxisRaw("Mouse X") * sensitivity;
-                _pitch = Mathf.Clamp(_pitch - Input.GetAxisRaw("Mouse Y") * sensitivity, minPitch, maxPitch);
+                Vector2 look = GameInput.Look * sensitivity;
+                _yaw += look.x;
+                _pitch = Mathf.Clamp(_pitch - look.y, minPitch, maxPitch);
             }
 
             // Follow the hips once the body is on the floor, the root while it is standing.

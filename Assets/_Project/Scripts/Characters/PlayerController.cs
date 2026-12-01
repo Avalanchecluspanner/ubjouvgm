@@ -83,17 +83,17 @@ namespace Game.Characters
             float worstLeg = Mathf.Min(left, right);
             bool crawling = left <= 0f && right <= 0f;
             bool canAim = !crawling && (_health.GetLimbFunction(LimbGroup.LeftArm) > 0f || _health.GetLimbFunction(LimbGroup.RightArm) > 0f);
-            IsAiming = canAim && (Input.GetMouseButton(1) || Input.GetMouseButton(0));
+            IsAiming = canAim && (GameInput.AimHeld || GameInput.FireHeld);
 
             // Camera-relative input.
-            Vector2 input = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+            Vector2 input = GameInput.Move;
             if (input.sqrMagnitude > 1f) input.Normalize();
             Vector3 forward = _camera != null ? Vector3.ProjectOnPlane(_camera.forward, Vector3.up).normalized : transform.forward;
             Vector3 rightDir = Vector3.Cross(Vector3.up, forward);
             Vector3 wish = forward * input.y + rightDir * input.x;
 
             // One bad leg halves your pace and rules out sprinting; pain and blood loss drag it down further.
-            bool sprint = Input.GetKey(KeyCode.LeftShift) && !IsAiming && worstLeg > 0.6f && input.y > 0.1f;
+            bool sprint = GameInput.Sprint && !IsAiming && worstLeg > 0.6f && input.y > 0.1f;
             float top = crawling ? crawlSpeed : IsAiming ? aimSpeed : sprint ? sprintSpeed : jogSpeed;
             if (!crawling) top *= Mathf.Lerp(0.3f, 1f, worstLeg) * Mathf.Lerp(1f, 0.6f, _health.Pain01);
             top *= Mathf.Lerp(0.5f, 1f, Mathf.InverseLerp(0.7f, 0.95f, _health.BloodVolume01));

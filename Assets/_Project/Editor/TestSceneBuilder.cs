@@ -28,6 +28,7 @@ namespace Game.Editor
 
         public static bool Build()
         {
+            if (!ProjectSetup.CheckRenderPipeline()) return false;
             ProjectSetup.Apply();
             var characters = CharacterPrefabBuilder.BuildAll();
             if (characters.Player == null || characters.Npcs.Count == 0)
@@ -162,8 +163,9 @@ namespace Game.Editor
             string path = $"{MaterialFolder}/Arena_{name}.mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (material != null) return material;
-            material = new Material(Shader.Find("Standard")) { color = color };
-            material.SetFloat("_Glossiness", smoothness);
+            material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            material.SetColor("_BaseColor", color);
+            material.SetFloat("_Smoothness", smoothness);
             AssetDatabase.CreateAsset(material, path);
             return material;
         }

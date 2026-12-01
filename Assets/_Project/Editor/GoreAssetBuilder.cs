@@ -34,12 +34,12 @@ namespace Game.Editor
             assets.Decals = EnsureMaterial("BloodDecals", surface, m =>
             {
                 m.mainTexture = assets.Atlas;
-                m.renderQueue = 2452;
+                m.renderQueue = 2900;
             });
             assets.Pools = EnsureMaterial("BloodPools", surface, m =>
             {
                 m.mainTexture = assets.Atlas;
-                m.renderQueue = 2451;
+                m.renderQueue = 2899;
                 // Pools stay glossy for a quarter of an hour: a room full of them reads as a red mirror.
                 m.SetFloat("_DryTime", 900f);
                 m.SetFloat("_WetSmoothness", 0.97f);

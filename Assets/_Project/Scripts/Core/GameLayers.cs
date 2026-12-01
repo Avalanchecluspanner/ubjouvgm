@@ -32,6 +32,14 @@ namespace Game.Core
             Physics.IgnoreLayerCollision(Character, Gib, true);
             Physics.IgnoreLayerCollision(Hitbox, Hitbox, false);
             Physics.IgnoreLayerCollision(Hitbox, Gib, false);
+
+            // 60 Hz physics keeps fast ragdoll impacts from tunnelling; enforced here so it never depends on
+            // what the project's Time settings happen to be.
+            if (Application.isPlaying)
+            {
+                Time.fixedDeltaTime = 1f / 60f;
+                Time.maximumDeltaTime = 0.05f;
+            }
         }
     }
 }

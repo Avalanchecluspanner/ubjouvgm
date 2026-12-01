@@ -1,11 +1,11 @@
-// Stuck blood and floor pools. One material per batch = one draw call per batch.
-// Geometry-queue alpha decal, so it receives shadows and every light like the surface under it.
+// Stuck blood and floor pools (URP). One material per batch = one draw call per batch.
+// Lit like any other surface: main light with shadows, additional lights, reflections, fog.
 // Vertex data: color = tint and opacity, texcoord1.x = spawn time (wet -> dry without touching the mesh again).
 Shader "Game/Blood Surface"
 {
     Properties
     {
-        _MainTex ("Atlas (R thickness, A coverage)", 2D) = "black" {}
+        [MainTexture] _MainTex ("Atlas (R thickness, A coverage)", 2D) = "black" {}
         _FreshColor ("Fresh Blood", Color) = (0.32, 0.006, 0.006, 1)
         _DryColor ("Dried Blood", Color) = (0.085, 0.012, 0.010, 1)
         _DryTime ("Seconds To Dry", Float) = 150
@@ -16,59 +16,139 @@ Shader "Game/Blood Surface"
     }
     SubShader
     {
-        Tags { "Queue" = "AlphaTest+2" "RenderType" = "Transparent" "IgnoreProjector" = "True" "ForceNoShadowCasting" = "True" }
-        Offset -1, -1
-        Cull Off
+        Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent-100" "RenderType" = "Transparent" "IgnoreProjector" = "True" }
 
-        CGPROGRAM
-        #pragma surface surf StandardSpecular decal:blend vertex:vert nolightmap nodynlightmap nometa
-        #pragma target 3.0
-
-        sampler2D _MainTex;
-        float4 _MainTex_TexelSize;
-        fixed4 _FreshColor;
-        fixed4 _DryColor;
-        half _DryTime;
-        half _WetSmoothness;
-        half _DrySmoothness;
-        half _NormalStrength;
-        half _Opacity;
-        float _BloodTime;
-
-        struct Input
+        Pass
         {
-            float2 uv_MainTex;
-            fixed4 color : COLOR;
-            float spawnTime;
-        };
+            Name "ForwardLit"
+            Tags { "LightMode" = "UniversalForward" }
 
-        void vert(inout appdata_full v, out Input o)
-        {
-            UNITY_INITIALIZE_OUTPUT(Input, o);
-            o.spawnTime = v.texcoord1.x;
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite Off
+            Cull Off
+            Offset -1, -1
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex Vert
+            #pragma fragment Frag
+
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
+            #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            TEXTURE2D(_MainTex);
+            SAMPLER(sampler_MainTex);
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _MainTex_ST;
+                float4 _MainTex_TexelSize;
+                half4 _FreshColor;
+                half4 _DryColor;
+                half _DryTime;
+                half _WetSmoothness;
+                half _DrySmoothness;
+                half _NormalStrength;
+                half _Opacity;
+            CBUFFER_END
+
+            float _BloodTime;
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float4 tangentOS : TANGENT;
+                half4 color : COLOR;
+                float2 uv : TEXCOORD0;
+                float2 data : TEXCOORD1;
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                float3 positionWS : TEXCOORD1;
+                half3 normalWS : TEXCOORD2;
+                half4 tangentWS : TEXCOORD3;
+                half4 color : TEXCOORD4;
+                float2 data : TEXCOORD5;
+                half fogFactor : TEXCOORD6;
+            };
+
+            Varyings Vert(Attributes input)
+            {
+                Varyings output = (Varyings)0;
+                VertexPositionInputs position = GetVertexPositionInputs(input.positionOS.xyz);
+                VertexNormalInputs normal = GetVertexNormalInputs(input.normalOS, input.tangentOS);
+                output.positionCS = position.positionCS;
+                output.positionWS = position.positionWS;
+                output.normalWS = normal.normalWS;
+                output.tangentWS = half4(normal.tangentWS, input.tangentOS.w * GetOddNegativeScale());
+                output.uv = TRANSFORM_TEX(input.uv, _MainTex);
+                output.color = input.color;
+                output.data = input.data;
+            #if !defined(_FOG_FRAGMENT)
+                output.fogFactor = ComputeFogFactor(position.positionCS.z);
+            #endif
+                return output;
+            }
+
+            half4 Frag(Varyings input) : SV_Target
+            {
+                half4 tex = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
+                float2 texel = _MainTex_TexelSize.xy * 1.5;
+                half hx = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(texel.x, 0)).r;
+                half hy = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(0, texel.y)).r;
+                half thickness = tex.r;
+
+                half wet = saturate(1 - (_BloodTime - input.data.x) / max(_DryTime, 0.01));
+
+                // Thin edges stay bright red, thick centres go almost black; drying browns everything.
+                half3 blood = lerp(_DryColor.rgb, _FreshColor.rgb, wet) * lerp(1.3, 0.5, thickness);
+
+                // Raised meniscus from the thickness gradient, so wet blood catches highlights along its rim.
+                half3 normalTS = normalize(half3((thickness - hx) * _NormalStrength, (thickness - hy) * _NormalStrength, 1));
+                float3 bitangent = input.tangentWS.w * cross(input.normalWS.xyz, input.tangentWS.xyz);
+                half3x3 tangentToWorld = half3x3(input.tangentWS.xyz, bitangent, input.normalWS.xyz);
+
+                InputData inputData = (InputData)0;
+                inputData.positionWS = input.positionWS;
+                inputData.positionCS = input.positionCS;
+                inputData.normalWS = NormalizeNormalPerPixel(TransformTangentToWorld(normalTS, tangentToWorld));
+                inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(input.positionWS);
+            #if defined(MAIN_LIGHT_CALCULATE_SHADOWS)
+                inputData.shadowCoord = TransformWorldToShadowCoord(input.positionWS);
+            #endif
+                inputData.fogCoord = InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactor);
+                inputData.bakedGI = SampleSH(inputData.normalWS);
+                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                inputData.shadowMask = half4(1, 1, 1, 1);
+
+                SurfaceData surface = (SurfaceData)0;
+                surface.albedo = blood * input.color.rgb;
+                surface.metallic = 0;
+                surface.smoothness = lerp(_DrySmoothness, _WetSmoothness, wet * saturate(0.4 + thickness * 2));
+                surface.normalTS = normalTS;
+                surface.occlusion = 1;
+                surface.alpha = tex.a * input.color.a * _Opacity * saturate(0.55 + thickness * 3);
+
+                half4 color = UniversalFragmentPBR(inputData, surface);
+                color.rgb = MixFog(color.rgb, inputData.fogCoord);
+                color.a = surface.alpha;
+                return color;
+            }
+            ENDHLSL
         }
-
-        void surf(Input IN, inout SurfaceOutputStandardSpecular o)
-        {
-            fixed4 tex = tex2D(_MainTex, IN.uv_MainTex);
-            float2 texel = _MainTex_TexelSize.xy * 1.5;
-            half hx = tex2D(_MainTex, IN.uv_MainTex + float2(texel.x, 0)).r;
-            half hy = tex2D(_MainTex, IN.uv_MainTex + float2(0, texel.y)).r;
-            half thickness = tex.r;
-
-            half wet = saturate(1 - (_BloodTime - IN.spawnTime) / max(_DryTime, 0.01));
-
-            // Thin edges stay bright red, thick centres go almost black; drying browns everything.
-            fixed3 blood = lerp(_DryColor.rgb, _FreshColor.rgb, wet) * lerp(1.3, 0.5, thickness);
-
-            o.Albedo = blood * IN.color.rgb;
-            o.Specular = lerp(0.03, 0.09, wet);
-            o.Smoothness = lerp(_DrySmoothness, _WetSmoothness, wet * saturate(0.4 + thickness * 2));
-            // Raised meniscus from the thickness gradient, so wet blood catches highlights along its rim.
-            o.Normal = normalize(float3((thickness - hx) * _NormalStrength, (thickness - hy) * _NormalStrength, 1));
-            o.Alpha = tex.a * IN.color.a * _Opacity * saturate(0.55 + thickness * 3);
-        }
-        ENDCG
     }
     FallBack Off
 }

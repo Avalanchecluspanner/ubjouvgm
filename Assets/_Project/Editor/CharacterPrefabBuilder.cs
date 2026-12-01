@@ -163,7 +163,8 @@ namespace Game.Editor
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (material != null) return material;
             ProjectSetup.EnsureFolder(ProjectSetup.GeneratedFolder + "/Materials");
-            material = new Material(Shader.Find("Sprites/Default"));
+            // Unlit and vertex-coloured, so each weapon tints its own tracer.
+            material = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default"));
             AssetDatabase.CreateAsset(material, path);
             return material;
         }

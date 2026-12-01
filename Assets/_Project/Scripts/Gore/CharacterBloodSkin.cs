@@ -18,6 +18,10 @@ namespace Game.Gore
         static readonly int WoundPosId = Shader.PropertyToID("_WoundPos");
         static readonly int WoundDataId = Shader.PropertyToID("_WoundData");
         static readonly int WoundDownId = Shader.PropertyToID("_WoundDown");
+        static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        static readonly int MainTexId = Shader.PropertyToID("_MainTex");
+        static readonly int ColorId = Shader.PropertyToID("_Color");
         static readonly Dictionary<Mesh, Mesh> s_bakedMeshes = new Dictionary<Mesh, Mesh>();
         static readonly Dictionary<Material, Material> s_convertedMaterials = new Dictionary<Material, Material>();
         static readonly string[] SkinHints = { "skin", "body", "head", "face", "arm", "leg", "torso", "hand", "flesh" };
@@ -144,9 +148,14 @@ namespace Game.Gore
 
             converted = new Material(source) { name = source.name + " (blood)" };
             converted.shader = shader;
+            // Materials from non-URP shaders keep their albedo under the older property name.
+            if (converted.GetTexture(BaseMapId) == null && source.HasProperty(MainTexId))
+            {
+                converted.SetTexture(BaseMapId, source.GetTexture(MainTexId));
+                if (source.HasProperty(ColorId)) converted.SetColor(BaseColorId, source.GetColor(ColorId));
+            }
             bool hasMetallicMap = source.HasProperty("_MetallicGlossMap") && source.GetTexture("_MetallicGlossMap") != null;
             converted.SetFloat("_UseMetallicMap", hasMetallicMap ? 1f : 0f);
-            if (source.HasProperty("_GlossMapScale") && hasMetallicMap) converted.SetFloat("_Glossiness", source.GetFloat("_GlossMapScale"));
             converted.SetFloat("_SSSStrength", LooksLikeSkin(source.name) ? 1f : 0f);
             s_convertedMaterials[source] = converted;
             return converted;

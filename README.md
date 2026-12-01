@@ -1,4 +1,4 @@
-# Third-person gore sandbox (Unity 2022.3 LTS)
+# Third-person gore sandbox (Unity 6)
 
 A third-person action game foundation where the player and every NPC share one humanoid rig, one damage model, one ragdoll and one blood system. Nobody is invulnerable, including you.
 
@@ -26,7 +26,7 @@ Sources that meet the spec:
 
 | Source | Cost | Body types | Face shapes | Notes |
 |---|---|---|---|---|
-| [Character Creator 4](https://www.reallusion.com/character-creator/) with [CC/iC Unity Tools (Built-in pipeline)](https://github.com/soupday/cc_unity_tools_3D) | Paid | Morph sliders: thin, average, muscular, obese, elderly | Full FACS/ARKit set | Closest match to the full spec, including wardrobe. Export FBX for Unity. |
+| [Character Creator 4](https://www.reallusion.com/character-creator/) with [CC/iC Unity Tools (URP)](https://github.com/soupday/cc_unity_tools_URP) | Paid | Morph sliders: thin, average, muscular, obese, elderly | Full FACS/ARKit set | Closest match to the full spec, including wardrobe. Export FBX for Unity. |
 | [MPFB 2 (MakeHuman for Blender)](https://github.com/makehumancommunity/mpfb2) | Free, CC0 output | Weight, muscle and age sliders | Face shape keys | Apply one subdivision level before export to reach 80k+ triangles. Export FBX with the game-engine rig. |
 | [Mixamo](https://www.mixamo.com) characters | Free (Adobe account) | Fixed set | None | Fastest way to see the systems running. Below the triangle and face spec. |
 
@@ -35,12 +35,12 @@ Name the files by body type (`thin`, `muscular`, `obese`, `elder` in the file na
 ## Setup
 
 ### 1. Install Unity
-Unity Hub → **Installs → Install Editor → Archive** → **2022.3.62f1** (the last 2022.3 release on the standard download channel). Add **Windows Build Support (IL2CPP)** if you want to make builds.
+Unity Hub → **Installs → Install Editor** → **6000.6.11f1** (Unity 6.6, the newest Unity 6 release as of 2026-12-01). Add **Windows Build Support (IL2CPP)** if you want to make builds. Newer 6000.6 patches are fine.
 
 ### 2. Create the project
-Unity Hub → **New project** → Editor 2022.3.62f1 → template **3D** (the Built-in Render Pipeline one, not URP or HDRP) → create it, then close Unity.
+Unity Hub → **New project** → Editor 6000.6.11f1 → template **Universal 3D** → create it, then close Unity.
 
-All shaders here target the Built-in pipeline. In a URP or HDRP project they will render pink.
+All shaders here are written for the Universal Render Pipeline (URP 17.6, which ships with Unity 6.6). In a Built-in or HDRP project they render pink, and the scene builder stops with a message if no URP asset is active. Input goes through the Input System package that the template already includes.
 
 ### 3. Add this repository
 Copy `Assets/_Project` into the new project's `Assets` folder. Keep the template's own `Packages` and `ProjectSettings`. Reopen the project and wait for the Console to show 0 errors.
@@ -125,4 +125,6 @@ Assets/_Project/
 
 ## Verification status
 
-The C# compiles against Unity's runtime and editor libraries. Nothing here has been opened or played in a Unity editor yet: the shaders, the editor tools and the in-game behaviour above are untested. Start with step 5 and report the first Console error if there is one.
+- **Shaders:** all three compile with the DirectX shader compiler against the URP 17.6 shader library source, in 18 stage and lighting-keyword combinations (shadows, cascades, additional lights, clustered lighting, fog). Unity's own shader importer has not run on them.
+- **C#:** compiles against Unity runtime and editor libraries, but those are older than Unity 6. The three Unity 6 physics property names and the Input System calls were checked by name against the Unity 6 documentation and the Input System 1.20.1 source, not compiled against them.
+- **Not done:** nothing has been opened or played in a Unity editor. The editor tools and the in-game behaviour above are untested. Start with step 5 and report the first Console error if there is one.

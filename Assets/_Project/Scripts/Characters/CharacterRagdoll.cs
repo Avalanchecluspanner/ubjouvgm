@@ -102,7 +102,7 @@ namespace Game.Characters
             for (int i = 0; i < _bodies.Length; i++)
             {
                 if (_bodies[i] == null) continue;
-                _bodies[i].velocity = inherited;
+                _bodies[i].SetVelocity(inherited);
                 _bodies[i].angularVelocity = Vector3.zero;
             }
             if (hitBody != null && impulse.sqrMagnitude > 0f) hitBody.AddForceAtPosition(impulse, point, ForceMode.Impulse);
@@ -114,7 +114,7 @@ namespace Game.Characters
             if (!IsRagdolled || _health.State != VitalState.Alive || Time.time < _canRiseAt) return;
             var hips = _rig.HipsBody;
             // Wait until the body has come to rest before standing.
-            if (hips != null && hips.velocity.sqrMagnitude > 0.25f) return;
+            if (hips != null && hips.GetVelocity().sqrMagnitude > 0.25f) return;
             Recover();
         }
 

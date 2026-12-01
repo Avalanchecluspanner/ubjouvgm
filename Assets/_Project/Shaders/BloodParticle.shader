@@ -1,67 +1,83 @@
-// Droplets and mist. Alpha-blended, tinted by the main light and ambient so blood never glows in the dark.
+// Droplets and mist (URP). Alpha-blended, tinted by the main light and ambient so blood never glows in the dark.
 Shader "Game/Blood Particle"
 {
     Properties
     {
-        _MainTex ("Texture", 2D) = "white" {}
+        [MainTexture] _MainTex ("Texture", 2D) = "white" {}
         _Brightness ("Light Response", Range(0, 2)) = 1
     }
     SubShader
     {
-        Tags { "Queue" = "Transparent" "RenderType" = "Transparent" "IgnoreProjector" = "True" "PreviewType" = "Plane" }
-        Blend SrcAlpha OneMinusSrcAlpha
-        ZWrite Off
-        Cull Off
+        Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent" "RenderType" = "Transparent" "IgnoreProjector" = "True" "PreviewType" = "Plane" }
 
         Pass
         {
-            Tags { "LightMode" = "ForwardBase" }
+            Name "ForwardUnlit"
+            Tags { "LightMode" = "UniversalForward" }
 
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment frag
-            #pragma multi_compile_fog
-            #include "UnityCG.cginc"
-            #include "UnityLightingCommon.cginc"
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite Off
+            Cull Off
 
-            sampler2D _MainTex;
-            float4 _MainTex_ST;
-            half _Brightness;
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
 
-            struct appdata
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            TEXTURE2D(_MainTex);
+            SAMPLER(sampler_MainTex);
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _MainTex_ST;
+                half _Brightness;
+            CBUFFER_END
+
+            struct Attributes
             {
-                float4 vertex : POSITION;
-                fixed4 color : COLOR;
+                float4 positionOS : POSITION;
+                half4 color : COLOR;
                 float2 uv : TEXCOORD0;
             };
 
-            struct v2f
+            struct Varyings
             {
-                float4 pos : SV_POSITION;
-                fixed4 color : COLOR;
-                float2 uv : TEXCOORD0;
-                UNITY_FOG_COORDS(1)
+                float4 positionCS : SV_POSITION;
+                half4 color : TEXCOORD0;
+                float2 uv : TEXCOORD1;
+                float3 positionWS : TEXCOORD2;
+                half fogFactor : TEXCOORD3;
             };
 
-            v2f vert(appdata v)
+            Varyings Vert(Attributes input)
             {
-                v2f o;
-                o.pos = UnityObjectToClipPos(v.vertex);
-                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-                half3 light = _LightColor0.rgb * 0.75 + ShadeSH9(half4(0, 1, 0, 1));
-                o.color = v.color;
-                o.color.rgb *= min(light, 1.5) * _Brightness;
-                UNITY_TRANSFER_FOG(o, o.pos);
-                return o;
+                Varyings output = (Varyings)0;
+                VertexPositionInputs position = GetVertexPositionInputs(input.positionOS.xyz);
+                output.positionCS = position.positionCS;
+                output.positionWS = position.positionWS;
+                output.uv = TRANSFORM_TEX(input.uv, _MainTex);
+
+                Light mainLight = GetMainLight();
+                half3 light = mainLight.color * 0.75 + SampleSH(half3(0, 1, 0));
+                output.color = input.color;
+                output.color.rgb *= min(light, 1.5) * _Brightness;
+            #if !defined(_FOG_FRAGMENT)
+                output.fogFactor = ComputeFogFactor(position.positionCS.z);
+            #endif
+                return output;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 Frag(Varyings input) : SV_Target
             {
-                fixed4 c = tex2D(_MainTex, i.uv) * i.color;
-                UNITY_APPLY_FOG(i.fogCoord, c);
-                return c;
+                half4 color = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv) * input.color;
+                half fogCoord = InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactor);
+                color.rgb = MixFog(color.rgb, fogCoord);
+                return color;
             }
-            ENDCG
+            ENDHLSL
         }
     }
     FallBack Off
