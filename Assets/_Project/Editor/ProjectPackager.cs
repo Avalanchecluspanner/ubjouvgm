@@ -15,7 +15,7 @@ namespace Game.Editor
     /// </summary>
     public static class ProjectPackager
     {
-        static readonly string[] IncludeDirectories = { "Assets", "Packages", "ProjectSettings" };
+        static readonly string[] IncludeDirectories = { "Assets", "Packages", "ProjectSettings", "docs", "tools" };
         static readonly string[] IncludeRootFiles = { "README.txt", "README.md", ".gitignore" };
 
         static readonly HashSet<string> ExcludedDirectoryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

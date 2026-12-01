@@ -23,7 +23,7 @@ rm -f "$OUT"
 (
   cd "$STAGE"
   includes=("$NAME/Assets" "$NAME/Packages" "$NAME/ProjectSettings")
-  for f in README.txt README.md .gitignore; do [ -e "$NAME/$f" ] && includes+=("$NAME/$f"); done
+  for f in README.txt README.md .gitignore docs tools; do [ -e "$NAME/$f" ] && includes+=("$NAME/$f"); done
   zip -r -q -9 "$OUT" "${includes[@]}" \
     -x "*/Library/*" "*/Temp/*" "*/Logs/*" "*/obj/*" "*/Build/*" "*/Builds/*" "*/UserSettings/*" \
        "*/MemoryCaptures/*" "*/Recordings/*" "*/.git/*" "*/.vs/*" "*/.vscode/*" "*/.idea/*" "*/__MACOSX/*" \
