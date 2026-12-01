@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Packages the Unity project into a ready-to-open ZIP without launching Unity.
-# Usage: tools/package-project.sh [output.zip]
+# Usage: [PROJECT_NAME=Name] tools/package-project.sh [output.zip]
 # Result: <name>.zip containing a single top-level folder with Assets/, Packages/, ProjectSettings/, README.txt.
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-NAME="$(basename "$PROJECT_ROOT")"
+NAME="${PROJECT_NAME:-$(basename "$PROJECT_ROOT")}"
 OUT="${1:-$(dirname "$PROJECT_ROOT")/${NAME}_$(date +%Y%m%d_%H%M).zip}"
 case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 mkdir -p "$(dirname "$OUT")"
