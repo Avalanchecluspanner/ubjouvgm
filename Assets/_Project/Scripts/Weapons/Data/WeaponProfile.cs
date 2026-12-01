@@ -51,6 +51,16 @@ namespace Game.Weapons
         [SerializeField] AudioClip fireSound;
         [SerializeField] Color tracerColor = new Color(1f, 0.85f, 0.4f, 1f);
 
+        [Header("Feel")]
+        [Tooltip("Camera kick per shot, degrees.")]
+        [Min(0f)] [SerializeField] float recoilPitch = 1.2f;
+        [Min(0f)] [SerializeField] float recoilYaw = 0.35f;
+        [Range(20f, 90f)] [SerializeField] float adsFieldOfView = 55f;
+        [Tooltip("How far away NPCs hear the shot, metres.")]
+        [Min(0f)] [SerializeField] float noiseRadius = 45f;
+        [Min(0)] [SerializeField] int reserveMagazines = 6;
+        [Min(0.05f)] [SerializeField] float equipTime = 0.35f;
+
         public string DisplayName => displayName;
         public WeaponClass WeaponClass => weaponClass;
         public FireMode FireMode => fireMode;
@@ -73,6 +83,19 @@ namespace Game.Weapons
         public AudioClip FireSound => fireSound;
         public Color TracerColor => tracerColor;
         public bool IsMelee => fireMode == FireMode.Melee;
+        public float RecoilPitch => recoilPitch;
+        public float RecoilYaw => recoilYaw;
+        public float AdsFieldOfView => adsFieldOfView;
+        public float NoiseRadius => noiseRadius;
+        public int ReserveMagazines => reserveMagazines;
+        public float EquipTime => equipTime;
+
+        public WeaponProfile ConfigureFeel(float kickPitch, float kickYaw, float adsFov, float noise, int spareMagazines, float equip)
+        {
+            recoilPitch = kickPitch; recoilYaw = kickYaw; adsFieldOfView = adsFov; noiseRadius = noise;
+            reserveMagazines = spareMagazines; equipTime = equip;
+            return this;
+        }
 
         /// <summary>Programmatic setup used by the data-asset generator and tests.</summary>
         public WeaponProfile Configure(string name, WeaponClass cls, FireMode mode, float dmg, WoundType wound, float imp,
