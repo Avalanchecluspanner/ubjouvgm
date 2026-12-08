@@ -1,0 +1,4 @@
+*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:#0d1117;color:#e6edf3}
+nav{display:flex;gap:1rem;padding:1rem 1.5rem;background:#161b22;position:relative;z-index:50}
+nav a{color:#8ab4ff;text-decoration:none}nav a:hover{text-decoration:underline}
+h1{margin:0 0 .5rem}main{padding:1.5rem}

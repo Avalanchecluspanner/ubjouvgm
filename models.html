@@ -1,0 +1,29 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>3D Models</title><link rel=stylesheet href=style.css>
+<style>
+.row{display:flex;gap:3rem;flex-wrap:wrap;justify-content:center;padding:3rem}
+.scene{width:160px;height:160px;perspective:700px}
+.obj{position:relative;width:100%;height:100%;transform-style:preserve-3d;animation:spin 8s linear infinite}
+.scene:hover .obj{animation-play-state:paused}
+@keyframes spin{to{transform:rotateX(360deg) rotateY(360deg)}}
+.f{position:absolute;width:160px;height:160px;border:2px solid #fff6;display:grid;place-items:center;font-weight:700}
+.cube .f:nth-child(1){transform:translateZ(80px);background:#e5484d99}
+.cube .f:nth-child(2){transform:rotateY(180deg) translateZ(80px);background:#f5a62399}
+.cube .f:nth-child(3){transform:rotateY(90deg) translateZ(80px);background:#30a46c99}
+.cube .f:nth-child(4){transform:rotateY(-90deg) translateZ(80px);background:#3e63dd99}
+.cube .f:nth-child(5){transform:rotateX(90deg) translateZ(80px);background:#8e4ec699}
+.cube .f:nth-child(6){transform:rotateX(-90deg) translateZ(80px);background:#12a59499}
+.pyr .f{clip-path:polygon(50% 0,0 100%,100% 100%);border:0;transform-origin:50% 100%}
+.pyr .f:nth-child(1){transform:rotateX(30deg) translateZ(40px);background:#e5484d}
+.pyr .f:nth-child(2){transform:rotateY(90deg) rotateX(30deg) translateZ(40px);background:#3e63dd}
+.pyr .f:nth-child(3){transform:rotateY(180deg) rotateX(30deg) translateZ(40px);background:#30a46c}
+.pyr .f:nth-child(4){transform:rotateY(270deg) rotateX(30deg) translateZ(40px);background:#f5a623}
+.ring .f{border-radius:50%;border:6px solid #8ab4ff;background:none}
+.ring .f:nth-child(2){transform:rotateY(60deg)}.ring .f:nth-child(3){transform:rotateY(120deg)}
+</style>
+<nav><a href=index.html>Home</a><a href=models.html>3D Models</a><a href=rain.html>Rain Window</a><a href=maximize.html>Maximize</a></nav>
+<main><h1>3D Models</h1><p>Pure CSS 3D. Hover to pause.</p>
+<div class=row>
+<div class=scene><div class="obj cube"><div class=f>1</div><div class=f>2</div><div class=f>3</div><div class=f>4</div><div class=f>5</div><div class=f>6</div></div></div>
+<div class=scene><div class="obj pyr"><div class=f></div><div class=f></div><div class=f></div><div class=f></div></div></div>
+<div class=scene><div class="obj ring"><div class=f></div><div class=f></div><div class=f></div></div></div>
+</div></main>

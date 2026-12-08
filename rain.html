@@ -1,0 +1,34 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Rain Window</title><link rel=stylesheet href=style.css>
+<style>
+body{overflow:hidden;background:linear-gradient(#1b2a3d,#4b6a88 60%,#d9a066)}
+#c{position:fixed;inset:0;width:100%;height:100%}
+#bg{position:fixed;inset:-20px;background:radial-gradient(circle at 30% 60%,#ffd27a 0 4%,transparent 5%),radial-gradient(circle at 70% 70%,#ff8a5c 0 3%,transparent 4%),radial-gradient(circle at 55% 55%,#fff 0 2%,transparent 3%);filter:blur(14px);opacity:.8}
+nav{position:fixed;top:0;left:0;right:0;background:#0006}
+</style>
+<div id=bg></div><canvas id=c></canvas>
+<nav><a href=index.html>Home</a><a href=models.html>3D Models</a><a href=rain.html>Rain Window</a><a href=maximize.html>Maximize</a></nav>
+<script>
+const cv=document.getElementById('c'),x=cv.getContext('2d');let W,H;
+function size(){W=cv.width=innerWidth;H=cv.height=innerHeight}size();addEventListener('resize',size);
+const drops=[];
+const add=(o={})=>drops.push({x:Math.random()*W,y:Math.random()*H,r:2+Math.random()*5,v:0,trail:[],...o});
+for(let i=0;i<70;i++)add();
+function draw(){
+ x.clearRect(0,0,W,H);
+ if(Math.random()<.15)add({y:-5});
+ for(const d of drops){
+  if(d.r>5.5&&Math.random()<.04)d.v=1+d.r*.25;
+  d.v*=.97;d.y+=d.v;
+  if(d.v>.3){d.trail.push([d.x,d.y]);if(d.trail.length>25)d.trail.shift();d.r*=.9993}
+  x.strokeStyle='rgba(255,255,255,.12)';x.lineWidth=d.r*.6;x.beginPath();
+  d.trail.forEach(([a,b],i)=>i?x.lineTo(a,b):x.moveTo(a,b));x.stroke();
+  const g=x.createRadialGradient(d.x-d.r*.3,d.y-d.r*.3,0,d.x,d.y,d.r);
+  g.addColorStop(0,'rgba(255,255,255,.7)');g.addColorStop(1,'rgba(180,210,255,.15)');
+  x.fillStyle=g;x.beginPath();x.ellipse(d.x,d.y,d.r*.85,d.r,0,0,7);x.fill();
+ }
+ for(let i=drops.length-1;i>=0;i--)if(drops[i].y>H+20||drops[i].r<1.5)drops.splice(i,1);
+ while(drops.length<60)add({y:-5});
+ requestAnimationFrame(draw)}
+draw();
+addEventListener('pointermove',e=>{if(e.buttons)add({x:e.clientX,y:e.clientY,r:4+Math.random()*3})});
+</script>

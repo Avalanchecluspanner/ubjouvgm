@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Maximize</title><link rel=stylesheet href=style.css>
+<style>
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}
+.card{background:#161b22;border:1px solid #30363d;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;min-height:180px}
+.card header{display:flex;justify-content:space-between;align-items:center;padding:.5rem .75rem;background:#21262d}
+.card button{background:#30363d;color:inherit;border:0;border-radius:6px;padding:.25rem .6rem;cursor:pointer}
+.card .body{padding:1rem}
+.card.max{position:fixed;inset:0;z-index:100;border-radius:0;min-height:0}
+.card.max .body{font-size:1.5rem;flex:1}
+</style>
+<nav><a href=index.html>Home</a><a href=models.html>3D Models</a><a href=rain.html>Rain Window</a><a href=maximize.html>Maximize</a></nav>
+<main><h1>Maximize</h1><p>Click ⤢ or double-click a title (Esc restores).</p><div class=grid id=g></div></main>
+<script>
+const g=document.getElementById('g');
+for(let i=1;i<=6;i++)g.insertAdjacentHTML('beforeend',`<section class=card><header><span>Item ${i}</span><button aria-label=maximize>⤢</button></header><div class=body>Content of item ${i}.</div></section>`);
+const t=c=>{const m=c.classList.toggle('max');c.querySelector('button').textContent=m?'⤡':'⤢'};
+g.addEventListener('click',e=>{if(e.target.matches('button'))t(e.target.closest('.card'))});
+g.addEventListener('dblclick',e=>{if(e.target.closest('header'))t(e.target.closest('.card'))});
+addEventListener('keydown',e=>{const m=document.querySelector('.card.max');if(e.key=='Escape'&&m)t(m)});
+</script>
