@@ -1,0 +1,97 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Little Site</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:#0d1117;color:#e6edf3}
+nav{display:flex;gap:.5rem;padding:.75rem 1rem;background:#161b22;position:relative;z-index:50}
+nav button{background:none;border:0;color:#8ab4ff;font:inherit;padding:.4rem .8rem;border-radius:6px;cursor:pointer}
+nav button.on{background:#30363d;color:#fff}
+h1{margin:0 0 .5rem}main{padding:1.5rem}
+.tab{display:none}.tab.on{display:block}
+/* 3D */
+.row{display:flex;gap:3rem;flex-wrap:wrap;justify-content:center;padding:3rem}
+.scene{width:160px;height:160px;perspective:700px}
+.obj{position:relative;width:100%;height:100%;transform-style:preserve-3d;animation:spin 8s linear infinite}
+.scene:hover .obj{animation-play-state:paused}
+@keyframes spin{to{transform:rotateX(360deg) rotateY(360deg)}}
+.f{position:absolute;width:160px;height:160px;border:2px solid #fff6;display:grid;place-items:center;font-weight:700}
+.cube .f:nth-child(1){transform:translateZ(80px);background:#e5484d99}
+.cube .f:nth-child(2){transform:rotateY(180deg) translateZ(80px);background:#f5a62399}
+.cube .f:nth-child(3){transform:rotateY(90deg) translateZ(80px);background:#30a46c99}
+.cube .f:nth-child(4){transform:rotateY(-90deg) translateZ(80px);background:#3e63dd99}
+.cube .f:nth-child(5){transform:rotateX(90deg) translateZ(80px);background:#8e4ec699}
+.cube .f:nth-child(6){transform:rotateX(-90deg) translateZ(80px);background:#12a59499}
+.pyr .f{clip-path:polygon(50% 0,0 100%,100% 100%);border:0;transform-origin:50% 100%}
+.pyr .f:nth-child(1){transform:rotateX(30deg) translateZ(40px);background:#e5484d}
+.pyr .f:nth-child(2){transform:rotateY(90deg) rotateX(30deg) translateZ(40px);background:#3e63dd}
+.pyr .f:nth-child(3){transform:rotateY(180deg) rotateX(30deg) translateZ(40px);background:#30a46c}
+.pyr .f:nth-child(4){transform:rotateY(270deg) rotateX(30deg) translateZ(40px);background:#f5a623}
+.ring .f{border-radius:50%;border:6px solid #8ab4ff;background:none}
+.ring .f:nth-child(2){transform:rotateY(60deg)}.ring .f:nth-child(3){transform:rotateY(120deg)}
+/* rain */
+#rain{position:fixed;inset:48px 0 0;background:linear-gradient(#1b2a3d,#4b6a88 60%,#d9a066);z-index:10}
+#rain.on{display:block}
+#bg{position:absolute;inset:-20px;background:radial-gradient(circle at 30% 60%,#ffd27a 0 4%,transparent 5%),radial-gradient(circle at 70% 70%,#ff8a5c 0 3%,transparent 4%),radial-gradient(circle at 55% 55%,#fff 0 2%,transparent 3%);filter:blur(14px);opacity:.8}
+#c{position:absolute;inset:0;width:100%;height:100%}
+/* maximize */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}
+.card{background:#161b22;border:1px solid #30363d;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;min-height:180px}
+.card header{display:flex;justify-content:space-between;align-items:center;padding:.5rem .75rem;background:#21262d}
+.card button{background:#30363d;color:inherit;border:0;border-radius:6px;padding:.25rem .6rem;cursor:pointer}
+.card .body{padding:1rem}
+.card.max{position:fixed;inset:0;z-index:100;border-radius:0;min-height:0}
+.card.max .body{font-size:1.5rem;flex:1}
+</style>
+<nav id=nav><button data-t=models class=on>3D Models</button><button data-t=rain>Rain Window</button><button data-t=max>Maximize</button></nav>
+
+<main id=models class="tab on"><h1>3D Models</h1><p>Pure CSS 3D. Hover to pause.</p>
+<div class=row>
+<div class=scene><div class="obj cube"><div class=f>1</div><div class=f>2</div><div class=f>3</div><div class=f>4</div><div class=f>5</div><div class=f>6</div></div></div>
+<div class=scene><div class="obj pyr"><div class=f></div><div class=f></div><div class=f></div><div class=f></div></div></div>
+<div class=scene><div class="obj ring"><div class=f></div><div class=f></div><div class=f></div></div></div>
+</div></main>
+
+<div id=rain class=tab><div id=bg></div><canvas id=c></canvas></div>
+
+<main id=max class=tab><h1>Maximize</h1><p>Click ⤢ or double-click a title (Esc restores).</p><div class=grid id=g></div></main>
+
+<script>
+const nav=document.getElementById('nav');
+nav.onclick=e=>{const t=e.target.dataset.t;if(!t)return;
+ nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b==e.target));
+ document.querySelectorAll('.tab').forEach(s=>s.classList.toggle('on',s.id==t));
+ if(t=='rain')size()};
+// rain
+const cv=document.getElementById('c'),x=cv.getContext('2d');let W,H;
+function size(){W=cv.width=cv.clientWidth;H=cv.height=cv.clientHeight}
+addEventListener('resize',size);
+const drops=[];
+const add=(o={})=>drops.push({x:Math.random()*(W||800),y:Math.random()*(H||600),r:2+Math.random()*5,v:0,trail:[],...o});
+for(let i=0;i<70;i++)add();
+function draw(){
+ if(document.getElementById('rain').classList.contains('on')){
+ if(!W)size();
+ x.clearRect(0,0,W,H);
+ if(Math.random()<.15)add({y:-5});
+ for(const d of drops){
+  if(d.r>5.5&&Math.random()<.04)d.v=1+d.r*.25;
+  d.v*=.97;d.y+=d.v;
+  if(d.v>.3){d.trail.push([d.x,d.y]);if(d.trail.length>25)d.trail.shift();d.r*=.9993}
+  x.strokeStyle='rgba(255,255,255,.12)';x.lineWidth=d.r*.6;x.beginPath();
+  d.trail.forEach(([a,b],i)=>i?x.lineTo(a,b):x.moveTo(a,b));x.stroke();
+  const g=x.createRadialGradient(d.x-d.r*.3,d.y-d.r*.3,0,d.x,d.y,d.r);
+  g.addColorStop(0,'rgba(255,255,255,.7)');g.addColorStop(1,'rgba(180,210,255,.15)');
+  x.fillStyle=g;x.beginPath();x.ellipse(d.x,d.y,d.r*.85,d.r,0,0,7);x.fill();
+ }
+ for(let i=drops.length-1;i>=0;i--)if(drops[i].y>H+20||drops[i].r<1.5)drops.splice(i,1);
+ while(drops.length<60)add({y:-5});
+ }
+ requestAnimationFrame(draw)}
+draw();
+cv.addEventListener('pointermove',e=>{if(e.buttons){const r=cv.getBoundingClientRect();add({x:e.clientX-r.left,y:e.clientY-r.top,r:4+Math.random()*3})}});
+// maximize
+const g=document.getElementById('g');
+for(let i=1;i<=6;i++)g.insertAdjacentHTML('beforeend',`<section class=card><header><span>Item ${i}</span><button aria-label=maximize>⤢</button></header><div class=body>Content of item ${i}.</div></section>`);
+const t=c=>{const m=c.classList.toggle('max');c.querySelector('button').textContent=m?'⤡':'⤢'};
+g.addEventListener('click',e=>{if(e.target.matches('button'))t(e.target.closest('.card'))});
+g.addEventListener('dblclick',e=>{if(e.target.closest('header'))t(e.target.closest('.card'))});
+addEventListener('keydown',e=>{const m=document.querySelector('.card.max');if(e.key=='Escape'&&m)t(m)});
+</script>
